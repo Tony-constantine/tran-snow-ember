@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "雪烬 · 学习足迹",
+  "description": "从当前网页打开雪烬的 Windows 收录小卡，并显示阅读进度。",
+  "version": "0.1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyrNQOgeh62gJBgBltXATGF/zJlgMxsBpQcrd+L0WUWhFsn8sR4JcrZ9+uklGXaRkd2/fZi7OnCg1GhKwJ3AHReXZm5fAQcQqpxIqm8kO+yz+U/BSRloFKAefLjx1FPjLrCSfXRE8/zbV32BFtnnkUbwREf5S2GR/navx4hJVMOR7CRmvjsErijIGvgxp6bBk2zlxfeLymHMEOH0G8WxFXR9PgMFazNQPuuMwpVbPAHyMiLvsjk1lu2sMTvNgwn+t93+PLDySO3RvcEo5TVbGoAKNz8PeFqmH8/RQDFZb2+CgT1+W8z+seHfsG+9PMvkGg4/1Ywoqz4PO3MNqps7H/QIDAQAB",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "用雪烬小卡记录当前网页",
+    "default_icon": { "16": "icon16.png", "32": "icon32.png" }
+  },
+  "icons": { "16": "icon16.png", "32": "icon32.png", "128": "icon128.png" },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Alt+Shift+J" }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+# 构建产物
+bin/
+obj/
+Windows/
+
+# 本地代码图谱数据库（保留目录内脚本与自带 .gitignore）
+.codegraph/*.db
+.codegraph/*.db-shm
+.codegraph/*.db-wal
+
+# 由 HTML 自动拆分的中间产物
+.ember-codegraph-inputs/
+
+# 任务临时文件夹（按约定保留在本地，不入库）
+*临时文件/
+
+# 系统文件
+Thumbs.db
+desktop.ini
+.DS_Store

@@ -1,0 +1,472 @@
+[
+  {
+    "id": "seq-note",
+    "title": "用一句话记住 Seq2seq",
+    "kind": "note",
+    "source": "个人笔记",
+    "url": "",
+    "summary": "输入和输出都可以是序列，长度也可以不同。我用翻译一句话的过程记住了它。",
+    "created": "2026-11-28T02:42:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "机器翻译"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper"
+    ]
+  },
+  {
+    "id": "seq-zhihu",
+    "title": "从一句机器翻译理解 Seq2seq",
+    "kind": "web",
+    "source": "知乎",
+    "url": "",
+    "summary": "跟着一个英译中的例子，观察解码器每一步怎样利用已有输出预测下一个词。",
+    "created": "2026-11-28T02:26:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "机器翻译"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper"
+    ]
+  },
+  {
+    "id": "seq-csdn",
+    "title": "图解编码器与解码器",
+    "kind": "web",
+    "source": "CSDN",
+    "url": "",
+    "summary": "沿着结构图里的箭头，分清编码器读入序列和解码器生成序列的两个阶段。",
+    "created": "2026-11-28T02:12:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "编码器与解码器"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper"
+    ]
+  },
+  {
+    "id": "seq-paper",
+    "title": "Sequence to Sequence Learning with Neural Networks",
+    "kind": "paper",
+    "source": "Zotero",
+    "url": "https://arxiv.org/abs/1409.3215",
+    "summary": "读到机器翻译实验时留下的问题：两个 LSTM 怎样把一串输入词转换为另一串输出词？",
+    "created": "2026-11-28T01:54:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "机器翻译"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "attn-ai",
+    "title": "Query、Key 和 Value 分别做什么？",
+    "kind": "ai",
+    "source": "ChatGPT",
+    "url": "",
+    "summary": "把一次注意力计算拆开：比较查询与键，用得到的权重加权汇总对应的值。",
+    "created": "2026-11-27T11:35:00.000Z",
+    "tags": [
+      "注意力机制",
+      "Transformer"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "attn-paper",
+    "title": "Attention Is All You Need",
+    "kind": "paper",
+    "source": "Zotero",
+    "url": "https://arxiv.org/abs/1706.03762",
+    "summary": "重看架构图，标出编码器自注意力、解码器掩码自注意力和跨注意力各自接收的输入。",
+    "created": "2026-11-27T09:08:00.000Z",
+    "tags": [
+      "Transformer",
+      "注意力机制"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "mask-note",
+    "title": "手画一个因果掩码",
+    "kind": "note",
+    "source": "个人笔记",
+    "url": "",
+    "summary": "把四个词排成一张四乘四的表，逐行划掉当前位置之后的词。",
+    "created": "2026-11-26T07:16:00.000Z",
+    "tags": [
+      "Transformer",
+      "注意力机制"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "vector-web",
+    "title": "用二维向量理解余弦相似度",
+    "kind": "web",
+    "source": "知乎",
+    "url": "",
+    "summary": "画出三支方向不同的箭头，比较长度变化和夹角变化对相似度的影响。",
+    "created": "2026-11-25T12:42:00.000Z",
+    "tags": [
+      "向量检索"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "vector-ai",
+    "title": "为什么换个说法还能搜到同一段话？",
+    "kind": "ai",
+    "source": "ChatGPT",
+    "url": "",
+    "summary": "把查询和材料映射到同一向量空间，再按相似度排序，试着用两种问法检索同一条笔记。",
+    "created": "2026-11-25T10:06:00.000Z",
+    "tags": [
+      "向量检索"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "trans-position",
+    "title": "词序如何进入 Transformer？",
+    "kind": "web",
+    "source": "CSDN",
+    "url": "",
+    "summary": "交换同一句话里的主语和宾语，检查模型需要哪些位置线索来区分这两种表达。",
+    "created": "2026-11-24T03:18:00.000Z",
+    "tags": [
+      "Transformer"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "align-paper",
+    "title": "Neural Machine Translation by Jointly Learning to Align and Translate",
+    "kind": "paper",
+    "source": "Zotero",
+    "url": "https://arxiv.org/abs/1409.0473",
+    "summary": "阅读时关注解码器怎样在每一步重新组合源句中的信息。",
+    "created": "2026-11-22T02:00:00.000Z",
+    "tags": [
+      "注意力机制",
+      "机器翻译"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "retr-paper",
+    "title": "Dense Passage Retrieval for Open-Domain Question Answering",
+    "kind": "paper",
+    "source": "Zotero",
+    "url": "https://arxiv.org/abs/2004.04906",
+    "summary": "用问题向量与段落向量的内积做相关性打分。把检索过程和后续的答案提取分开看。",
+    "created": "2026-11-22T01:59:00.000Z",
+    "tags": [
+      "向量检索",
+      "双编码器"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "bert-paper",
+    "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "kind": "paper",
+    "source": "Zotero",
+    "url": "https://arxiv.org/abs/1810.04805",
+    "summary": "已加入待读论文，准备随后补充资料。",
+    "created": "2026-11-22T01:58:00.000Z",
+    "tags": [
+      "预训练",
+      "Transformer"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "align-heat",
+    "title": "一张热力图读懂词语对齐",
+    "kind": "web",
+    "source": "知乎",
+    "url": "",
+    "summary": "把横轴看作源词、纵轴看作译词。读同一行时，颜色较深的位置表示这一步分给该源词的注意力权重较高。",
+    "created": "2026-11-22T01:57:00.000Z",
+    "tags": [
+      "注意力机制",
+      "机器翻译",
+      "Seq2seq"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper",
+      "align-paper",
+      "attn-paper"
+    ]
+  },
+  {
+    "id": "seq-length",
+    "title": "长句为什么难翻译？",
+    "kind": "web",
+    "source": "CSDN",
+    "url": "",
+    "summary": "经典固定向量模型需要把整句的信息压入一份表示。对照带注意力的模型，逐步找出保留源词信息的位置。",
+    "created": "2026-11-22T01:56:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "机器翻译"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper",
+      "align-paper"
+    ]
+  },
+  {
+    "id": "seq-state",
+    "title": "沿着两个 LSTM 追踪隐藏状态",
+    "kind": "web",
+    "source": "课程笔记",
+    "url": "",
+    "summary": "先画出编码器的最后一步，再标出解码器的第一步。实现里的张量可能同时包含层数、批次和隐藏维度。",
+    "created": "2026-11-22T01:55:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "编码器与解码器"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper"
+    ]
+  },
+  {
+    "id": "seq-beam",
+    "title": "贪心解码还是束搜索",
+    "kind": "web",
+    "source": "CSDN",
+    "url": "",
+    "summary": "贪心解码每步保留一个候选。束搜索同时维护多条路径，比较时要留意序列长度对分数的影响。",
+    "created": "2026-11-22T01:54:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "解码策略"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper"
+    ]
+  },
+  {
+    "id": "seq-eos",
+    "title": "译文何时结束？",
+    "kind": "ai",
+    "source": "AI 对话",
+    "url": "",
+    "summary": "序列模型可以生成终止符。一个输入词数较多的句子也可以对应较短的译文。",
+    "created": "2026-11-22T01:53:00.000Z",
+    "tags": [
+      "机器翻译",
+      "解码策略"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper"
+    ]
+  },
+  {
+    "id": "seq-forcing",
+    "title": "训练时为什么喂入正确的上一个词",
+    "kind": "web",
+    "source": "课程讲义",
+    "url": "",
+    "summary": "训练时可以用目标句中的前一个词作为条件；推理时需要使用模型此前生成的内容。",
+    "created": "2026-11-22T01:52:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "教师强制"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper",
+      "align-paper"
+    ]
+  },
+  {
+    "id": "seq-example",
+    "title": "我用箭头画出的翻译过程",
+    "kind": "note",
+    "source": "个人笔记",
+    "url": "",
+    "summary": "从源句画到编码表示，再画到译文的起始标记。复习时沿箭头说出每一步能看到哪些信息。",
+    "created": "2026-11-22T01:51:00.000Z",
+    "tags": [
+      "机器翻译",
+      "编码器与解码器"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper"
+    ]
+  },
+  {
+    "id": "seq-batch",
+    "title": "把不等长句子放进同一批次",
+    "kind": "web",
+    "source": "实验手册",
+    "url": "",
+    "summary": "填充使样本可以组成规则张量。计算损失或注意力时，需要对不应参与的位置应用合适的掩码。",
+    "created": "2026-11-22T01:50:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "掩码"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "seq-paper",
+      "attn-paper"
+    ]
+  },
+  {
+    "id": "seq-solo",
+    "title": "整理自己的平行语料",
+    "kind": "web",
+    "source": "个人博客",
+    "url": "",
+    "summary": "收录一篇日常资料，用于记录数据清洗中的错行和空句。尚未关联到特定论文。",
+    "created": "2026-11-22T01:49:00.000Z",
+    "tags": [
+      "Seq2seq",
+      "机器翻译"
+    ],
+    "reviewFirst": false,
+    "paperIds": []
+  },
+  {
+    "id": "align-query",
+    "title": "同一个源句为何产生不同的注意力分布",
+    "kind": "ai",
+    "source": "AI 对话",
+    "url": "",
+    "summary": "不同解码步的查询不同，即使源句相同，也会得到不同的位置权重。",
+    "created": "2026-11-22T01:48:00.000Z",
+    "tags": [
+      "注意力机制",
+      "编码器与解码器"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "align-paper",
+      "attn-paper"
+    ]
+  },
+  {
+    "id": "multihead",
+    "title": "多头注意力怎样拼接",
+    "kind": "web",
+    "source": "课程讲义",
+    "url": "",
+    "summary": "每个头使用各自的投影计算输出，将这些结果拼接后再进行一次输出投影。",
+    "created": "2026-11-22T01:47:00.000Z",
+    "tags": [
+      "注意力机制",
+      "Transformer"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "attn-paper"
+    ]
+  },
+  {
+    "id": "mask-trial",
+    "title": "遮住未来词之后再预测",
+    "kind": "note",
+    "source": "实验手记",
+    "url": "",
+    "summary": "把未来位置的分数屏蔽，观察当前位置的输出是否还会随未来词改变。",
+    "created": "2026-11-22T01:46:00.000Z",
+    "tags": [
+      "Transformer",
+      "掩码"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "attn-paper"
+    ]
+  },
+  {
+    "id": "retr-encoder",
+    "title": "为什么段落可以提前编码",
+    "kind": "web",
+    "source": "知乎",
+    "url": "",
+    "summary": "段落编码器独立处理每段文本。提前保存段落向量，查询时就只需编码问题，再执行向量查找。",
+    "created": "2026-11-22T01:45:00.000Z",
+    "tags": [
+      "向量检索",
+      "双编码器"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "retr-paper"
+    ]
+  },
+  {
+    "id": "retr-neg",
+    "title": "把难负样本放进训练批次",
+    "kind": "web",
+    "source": "CSDN",
+    "url": "",
+    "summary": "相似但没有答案的段落会使训练任务更有区分度。构造负样本时仍要检查其中是否实际包含答案。",
+    "created": "2026-11-22T01:44:00.000Z",
+    "tags": [
+      "向量检索",
+      "对比学习"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "retr-paper"
+    ]
+  },
+  {
+    "id": "retr-topk",
+    "title": "复查前五条检索结果",
+    "kind": "note",
+    "source": "个人笔记",
+    "url": "",
+    "summary": "把每个问题排在前五的段落逐条核对，记录答案首次出现的位置。",
+    "created": "2026-11-22T01:43:00.000Z",
+    "tags": [
+      "向量检索",
+      "检索评估"
+    ],
+    "reviewFirst": false,
+    "paperIds": [
+      "retr-paper"
+    ]
+  },
+  {
+    "id": "independent-reading",
+    "title": "下周读书会提醒",
+    "kind": "note",
+    "source": "个人笔记",
+    "url": "",
+    "summary": "准备读书会时留的一条便笺，尚未添加知识点或论文关联。",
+    "created": "2026-11-22T01:42:00.000Z",
+    "tags": [],
+    "reviewFirst": false,
+    "paperIds": []
+  }
+]

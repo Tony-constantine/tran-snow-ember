@@ -1,0 +1,51 @@
+<Window x:Class="TranSnowEmber.CaptureCardWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="雪烬 · 收录小卡" Width="360"
+        SizeToContent="Height" MaxHeight="520" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" WindowStartupLocation="Manual"
+        FontFamily="Segoe UI, Microsoft YaHei UI" Foreground="#E9F1FB" UseLayoutRounding="True"
+        PreviewKeyDown="HandleKeys">
+  <Window.Resources><ResourceDictionary Source="CompactStyles.xaml"/></Window.Resources>
+  <Border Background="#142131" BorderBrush="#4C627B" BorderThickness="1" CornerRadius="11" ClipToBounds="True">
+    <StackPanel>
+      <Border Background="#192A3B" CornerRadius="10,10,0,0" Padding="14,8,9,8" BorderBrush="#304259" BorderThickness="0,0,0,1">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Click="Fold_Click" Content="收起" AutomationProperties.Name="收起为悬浮球"
+                  Style="{StaticResource CompactButton}" Background="Transparent" BorderBrush="#3B5067"
+                  ToolTip="收起为悬浮球 (Esc)" Padding="9,2"/>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Stretch" Background="Transparent"
+                      MouseLeftButtonDown="MoveCard">
+            <Path Data="{StaticResource CompactEmber}" Width="16" Height="20" Stretch="Uniform" Fill="#FFB777" Margin="0,0,8,0"/>
+            <TextBlock Text="收录小卡" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </StackPanel>
+        </DockPanel>
+      </Border>
+      <StackPanel Margin="17,12,17,12">
+        <TextBlock x:Name="Origin" FontSize="11" Foreground="#ABC1D9" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"/>
+        <TextBlock x:Name="PageTitle" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"
+                   TextTrimming="CharacterEllipsis" MaxHeight="53" LineHeight="24" LineStackingStrategy="BlockLineHeight"/>
+        <TextBlock x:Name="Brief" FontSize="13" Foreground="#C1D0E2" Margin="0,7,0,0" TextWrapping="Wrap"
+                   TextTrimming="CharacterEllipsis" MaxHeight="82" LineHeight="20" LineStackingStrategy="BlockLineHeight"/>
+        <ItemsControl x:Name="TagList" Margin="0,6,0,0">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate><DataTemplate>
+            <Border Background="#20334A" CornerRadius="4" Padding="6,2" Margin="0,3,5,0" MaxWidth="285">
+              <TextBlock Text="{Binding}" FontSize="11" Foreground="#B9D5F5" TextTrimming="CharacterEllipsis"/>
+            </Border>
+          </DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock x:Name="SaveMessage" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"
+                   Margin="0,7,0,0" FontSize="12" Foreground="#EDBD95" TextWrapping="Wrap"/>
+      </StackPanel>
+      <Border Padding="15,9" Background="#101D2B" BorderBrush="#304259" BorderThickness="0,1,0,0" CornerRadius="0,0,10,10">
+        <DockPanel LastChildFill="False">
+          <Button x:Name="LibraryButton" DockPanel.Dock="Left" Style="{StaticResource CompactButton}"
+                  Content="记录库" Click="Library_Click" Background="Transparent" BorderBrush="#34475D"/>
+          <Button x:Name="SaveButton" DockPanel.Dock="Right" Style="{StaticResource CompactButton}"
+                  Content="保存学习足迹" Click="Save_Click" Background="#295DA1" BorderBrush="#547EB0" FontWeight="SemiBold"/>
+          <Button x:Name="EditButton" DockPanel.Dock="Right" Style="{StaticResource CompactButton}" Margin="0,0,5,0"
+                  Content="修改" Click="Edit_Click" Visibility="Collapsed"/>
+        </DockPanel>
+      </Border>
+    </StackPanel>
+  </Border>
+</Window>

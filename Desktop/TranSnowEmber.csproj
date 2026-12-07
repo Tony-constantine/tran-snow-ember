@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <UseWPF>true</UseWPF>
+    <OutputType>WinExe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>TranSnowEmber</AssemblyName>
+    <Product>TranSnow Ember · 雪烬</Product>
+    <ApplicationIcon>Ember.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <EmbeddedResource Include="Samples.json" />
+    <EmbeddedResource Include="../docs/desktop-development/schema/001-initial.sql" LogicalName="TranSnowEmber.Schema.001-initial.sql" />
+  </ItemGroup>
+</Project>

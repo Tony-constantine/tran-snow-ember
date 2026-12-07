@@ -1,0 +1,41 @@
+[
+  {
+    "Id": "ember-fixture-web-1",
+    "Title": "梯度与矩阵乘法",
+    "Kind": "web",
+    "Summary": "使用两个纸上例子说明梯度如何更新。",
+    "Source": "example.org",
+    "Url": "https://example.org/reading/gradient#first",
+    "Tags": ["梯度", "矩阵乘法", "ML"],
+    "PaperIds": ["ember-fixture-paper-1", "ember-fixture-missing-paper"],
+    "Created": "2026-12-01T20:05:00+08:00",
+    "ReviewFirst": true
+  },
+  {
+    "id": "ember-fixture-web-2",
+    "title": "已保留的第二份网页记录",
+    "kind": "web",
+    "summary": "同一页的另一份手工记录。",
+    "source": "example.org",
+    "url": "https://example.org/reading/gradient#second",
+    "tags": ["梯度", "ml"],
+    "paperIds": ["ember-fixture-paper-1"],
+    "created": "2026-12-03T22:20:00+08:00",
+    "reviewFirst": false
+  },
+  {
+    "id": "ember-fixture-paper-1",
+    "title": "示例论文 · 训练过程中的矩阵运算",
+    "kind": "paper",
+    "tags": ["矩阵乘法"],
+    "created": "2026-12-01T04:00:00Z"
+  },
+  {
+    "id": "ember-fixture-note-1",
+    "title": "跨日学习笔记",
+    "kind": "note",
+    "summary": "用于验证时区和无链接记录。",
+    "tags": ["学习笔记"],
+    "created": "2026-11-30T23:55:00-05:00"
+  }
+]
