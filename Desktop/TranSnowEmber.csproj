@@ -1,19 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <OutputType>WinExe</OutputType>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>TranSnowEmber</AssemblyName>
+    <Version>1.0.4</Version>
     <Product>TranSnow Ember · 雪烬</Product>
     <ApplicationIcon>Ember.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+    <PackageReference Include="HtmlAgilityPack" Version="1.13.1" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <EmbeddedResource Include="Samples.json" />
+    <EmbeddedResource Include="Ember.ico" LogicalName="TranSnowEmber.Ember.ico" />
     <EmbeddedResource Include="../docs/desktop-development/schema/001-initial.sql" LogicalName="TranSnowEmber.Schema.001-initial.sql" />
+    <EmbeddedResource Include="../docs/desktop-development/schema/002-capture.sql" LogicalName="TranSnowEmber.Schema.002-capture.sql" />
+    <EmbeddedResource Include="../docs/desktop-development/schema/003-summary-override.sql" LogicalName="TranSnowEmber.Schema.003-summary-override.sql" />
   </ItemGroup>
 </Project>

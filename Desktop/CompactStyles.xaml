@@ -7,6 +7,7 @@
     <Setter Property="BorderThickness" Value="1"/>
     <Setter Property="Padding" Value="10,4"/>
     <Setter Property="FontSize" Value="13"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="MinHeight" Value="32"/>
     <Setter Property="Template">
@@ -15,7 +16,7 @@
           <Border x:Name="Frame" CornerRadius="8" Background="{TemplateBinding Background}"
                   BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}"
                   Padding="{TemplateBinding Padding}">
-            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="IsKeyboardFocusWithin" Value="True">
@@ -50,6 +51,46 @@
         <Setter Property="Foreground" Value="{DynamicResource EmberMuted}"/>
         <Setter Property="Background" Value="{DynamicResource EmberRail}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource EmberLine}"/>
+      </Trigger>
+    </Style.Triggers>
+  </Style>
+  <Style x:Key="CompactQuietButton" TargetType="Button" BasedOn="{StaticResource CompactButton}">
+    <Setter Property="Foreground" Value="{DynamicResource EmberSupport}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Padding" Value="5,2"/>
+    <Setter Property="MinHeight" Value="27"/>
+    <Setter Property="FontSize" Value="12"/>
+  </Style>
+  <Style x:Key="CompactFieldLabel" TargetType="Label">
+    <Setter Property="Foreground" Value="{DynamicResource EmberMuted}"/>
+    <Setter Property="Padding" Value="0,3,0,2"/>
+    <Setter Property="FontSize" Value="12"/>
+  </Style>
+  <Style x:Key="CompactField" TargetType="TextBox">
+    <Setter Property="Foreground" Value="{DynamicResource EmberText}"/>
+    <Setter Property="Background" Value="{DynamicResource EmberBackground}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource EmberLine}"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource EmberSelected}"/>
+    <Setter Property="CaretBrush" Value="{DynamicResource EmberText}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="MinHeight" Value="31"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Padding" Value="7,4"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="TextBox">
+          <Border CornerRadius="7" BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}" Background="{TemplateBinding Background}">
+            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property="IsKeyboardFocusWithin" Value="True">
+        <Setter Property="BorderBrush" Value="{DynamicResource EmberFocus}"/>
       </Trigger>
     </Style.Triggers>
   </Style>

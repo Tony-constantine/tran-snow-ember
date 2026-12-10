@@ -1,9 +1,8 @@
-using System;
-using System.Collections.Specialized;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -13,93 +12,245 @@ namespace TranSnowEmber;
 
 public partial class CaptureCardWindow : Window
 {
-    private readonly LibraryStore store;
-    private PageContext page;
     private StudyRecord? storedRecord;
+    private bool manualPending;
+    private string? captureTopic;
 
     public event Action? LibraryRequested;
     public event Action? OrbRequested;
     public event Action<StudyRecord>? RecordRequested;
-    public event Action<StudyRecord>? RecordSaved;
+    public event Action<string, string?, string?>? ManualCaptureRequested;
+    public event Action<StudyRecord>? RetrySummaryRequested;
+    public event Action<StudyRecord>? AssignTopicRequested;
 
-    public CaptureCardWindow(LibraryStore store, PageContext page)
+    public CaptureCardWindow()
     {
-        this.store = store;
-        this.page = page;
         InitializeComponent();
-        store.Records.CollectionChanged += RecordsChanged;
-        Closed += (_, _) => store.Records.CollectionChanged -= RecordsChanged;
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible) Dispatcher.BeginInvoke(new Action(() => CompactDock.Place(this)), DispatcherPriority.Loaded);
         };
         SizeChanged += (_, _) => { if (IsVisible && IsLoaded) CompactDock.Place(this); };
-        Refresh();
     }
 
-    public void UpdatePage(PageContext next)
+    public void ShowSavedRecord(StudyRecord record)
     {
-        bool samePreview = page.Title == next.Title && page.Summary == next.Summary && page.Url == next.Url
-            && page.Source == next.Source && page.IsExample == next.IsExample && page.Tags.SequenceEqual(next.Tags);
-        page = next;
-        if (!samePreview) Refresh();
+        if (manualPending)
+        {
+            ManualLink.Clear();
+            ManualTitle.Clear();
+            ManualText.Clear();
+        }
+        storedRecord = record;
+        RenderTopic();
+        ManualPanel.Visibility = Visibility.Collapsed;
+        SavedPanel.Visibility = Visibility.Visible;
+        SaveButton.Visibility = Visibility.Collapsed;
+        EditButton.Visibility = Visibility.Visible;
+        SetManualCapturePending(false);
+        SetMessage(null);
+        RenderSavedRecord(record);
     }
 
-    private void RecordsChanged(object? sender, NotifyCollectionChangedEventArgs e) => Refresh();
-
-    private void Refresh()
+    public void ShowManualCapture(string? url = null, string? title = null, string? message = null)
     {
-        bool linked = Uri.TryCreate(page.Url, UriKind.Absolute, out var url) && (url.Scheme == "http" || url.Scheme == "https");
-        bool available = linked || (page.IsExample && !string.IsNullOrWhiteSpace(page.Title));
-        storedRecord = available ? store.FindPage(page) : null;
+        storedRecord = null;
+        RenderTopic();
+        SavedPanel.Visibility = Visibility.Collapsed;
+        ManualPanel.Visibility = Visibility.Visible;
+        SaveButton.Visibility = Visibility.Visible;
+        EditButton.Visibility = Visibility.Collapsed;
+        if (url != null && !string.Equals(ManualLink.Text, url, StringComparison.Ordinal))
+        {
+            ManualLink.Text = url;
+            ManualText.Clear();
+            ManualTitle.Text = title ?? "";
+        }
+        else if (title != null) ManualTitle.Text = title;
+        SetManualCapturePending(false);
+        SetMessage(message, isError: false);
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (IsVisible && ManualPanel.IsVisible)
+                (string.IsNullOrWhiteSpace(ManualLink.Text) ? ManualText : ManualTitle).Focus();
+        }, DispatcherPriority.Input);
+    }
 
-        Origin.Text = available
-            ? string.Join(" · ", new[] { page.IsExample ? "示例网页" : "当前网页", string.IsNullOrWhiteSpace(page.Source) ? url?.Host : page.Source }.Where(s => !string.IsNullOrWhiteSpace(s)))
-            : "当前网页";
-        Origin.ToolTip = linked ? page.Url : null;
-        PageTitle.Text = available ? storedRecord?.Title ?? page.Title : "等待网页";
-        if (available && string.IsNullOrWhiteSpace(PageTitle.Text)) PageTitle.Text = url!.Host;
-        PageTitle.ToolTip = available ? PageTitle.Text : null;
-        Brief.Text = available ? storedRecord?.Summary ?? page.Summary : "收到当前网页后，可在这里一键保存学习足迹。";
+    public void SetManualCapturePending(bool pending)
+    {
+        manualPending = pending;
+        ManualPanel.IsEnabled = !pending;
+        SaveButton.IsEnabled = !pending;
+        SaveButton.Content = pending ? "正在收录…" : "收录";
+        if (pending) SetMessage(null);
+    }
+
+    public void ShowManualCaptureError(string message)
+    {
+        SetManualCapturePending(false);
+        SetMessage(message);
+    }
+
+    private void RenderSavedRecord(StudyRecord record)
+    {
+        PageTitle.Text = record.Title;
+        PageTitle.ToolTip = record.Title;
+        var validLink = TryLink(record.Url, out var uri);
+        var source = string.IsNullOrWhiteSpace(record.Source) ? uri?.Host : record.Source;
+        var scope = record.Capture?.Scope switch
+        {
+            CaptureScope.Selection => "选段",
+            CaptureScope.AccessibleText => "可读文本",
+            CaptureScope.LinkOnly => "仅链接",
+            _ => null
+        };
+        Origin.Text = string.Join(" · ", new[] { source, scope }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        Origin.Visibility = Origin.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Origin.ToolTip = validLink ? record.Url : null;
+        CopyUrlButton.Visibility = validLink ? Visibility.Visible : Visibility.Collapsed;
+        var summary = record.ContentSummary;
+        Brief.Text = string.IsNullOrWhiteSpace(summary) && !record.SummaryCleared
+            ? record.Capture?.OriginalText ?? "" : summary;
         Brief.Visibility = string.IsNullOrWhiteSpace(Brief.Text) ? Visibility.Collapsed : Visibility.Visible;
-        var tags = (storedRecord?.Tags ?? page.Tags).Where(t => !string.IsNullOrWhiteSpace(t)).Distinct().ToList();
-        TagList.ItemsSource = tags.Take(4).Select(t => "# " + t).Concat(tags.Count > 4 ? new[] { "+" + (tags.Count - 4) } : Array.Empty<string>()).ToArray();
-        TagList.Visibility = available && tags.Count != 0 ? Visibility.Visible : Visibility.Collapsed;
-        SaveMessage.Visibility = Visibility.Collapsed;
-        SaveButton.IsEnabled = available && storedRecord == null;
-        SaveButton.Content = storedRecord == null ? "保存学习足迹" : "✓  已保存";
-        EditButton.Visibility = storedRecord == null ? Visibility.Collapsed : Visibility.Visible;
+        TagList.ItemsSource = record.Tags.Take(4).Select(tag => "# " + tag)
+            .Concat(record.Tags.Count > 4 ? ["+" + (record.Tags.Count - 4)] : Array.Empty<string>()).ToArray();
+        TagList.Visibility = record.Tags.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        var hasOriginalText = !string.IsNullOrWhiteSpace(record.Capture?.OriginalText);
+        SummaryStatus.Text = !string.IsNullOrWhiteSpace(summary) || record.SummaryCleared ? "" : record.SummaryState switch
+        {
+            CaptureSummaryState.Pending => "AI 总结待生成",
+            CaptureSummaryState.Running => "正在生成 AI 总结…",
+            CaptureSummaryState.Failed => "AI 总结生成失败",
+            _ => hasOriginalText ? "尚未生成 AI 总结" : ""
+        };
+        SummaryStatus.SetResourceReference(TextBlock.ForegroundProperty,
+            record.SummaryState == CaptureSummaryState.Failed ? "EmberDanger" : "EmberMuted");
+        SummaryStatus.Visibility = SummaryStatus.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RetrySummaryButton.Content = record.SummaryState == CaptureSummaryState.Failed ? "重试" : "生成总结";
+        RetrySummaryButton.Visibility = hasOriginalText && !record.SummaryCleared && string.IsNullOrWhiteSpace(summary) &&
+            record.SummaryState is CaptureSummaryState.None or CaptureSummaryState.Failed
+            ? Visibility.Visible : Visibility.Collapsed;
+        SummaryRow.Visibility = SummaryStatus.Visibility == Visibility.Visible || RetrySummaryButton.Visibility == Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        if (!SaveButton.IsEnabled) return;
+        if (!ManualPanel.IsVisible || !SaveButton.IsEnabled) return;
+        var url = ManualLink.Text.Trim();
+        var title = ManualTitle.Text.Trim();
+        var text = ManualText.Text;
+        if (url.Length == 0 && string.IsNullOrWhiteSpace(text))
+        {
+            SetMessage("填写链接或粘贴原文后即可收录。");
+            ManualLink.Focus();
+            return;
+        }
+        if (url.Length > 0 && !TryLink(url, out _))
+        {
+            SetMessage("请输入完整的 HTTP 或 HTTPS 链接。");
+            ManualLink.Focus();
+            return;
+        }
+        ManualCaptureRequested?.Invoke(url, title.Length == 0 ? null : title, string.IsNullOrWhiteSpace(text) ? null : text);
+    }
+
+    private void Paste_Click(object sender, RoutedEventArgs e)
+    {
         try
         {
-            var record = store.Capture(page);
-            Refresh();
-            storedRecord = record;
-            SaveButton.IsEnabled = false;
-            SaveButton.Content = "✓  已保存";
-            EditButton.Visibility = Visibility.Visible;
-            RecordSaved?.Invoke(record);
+            var text = Clipboard.GetText();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                SetMessage("剪贴板里没有可粘贴的文字。");
+                return;
+            }
+            var trimmed = text.Trim();
+            if (!trimmed.Any(char.IsWhiteSpace) && TryLink(trimmed, out _))
+            {
+                ManualLink.Text = trimmed;
+                ManualLink.Focus();
+            }
+            else
+            {
+                ManualText.Focus();
+                var caret = ManualText.SelectionStart;
+                ManualText.SelectedText = text;
+                ManualText.CaretIndex = caret + text.Length;
+            }
+            SetMessage(null);
         }
-        catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        catch (ExternalException)
         {
-            SaveMessage.Text = "保存失败，可重试。" + error.Message;
-            SaveMessage.Visibility = Visibility.Visible;
+            SetMessage("暂时无法读取剪贴板，请稍后再试。");
         }
+    }
+
+    private void Copy_Click(object sender, RoutedEventArgs e)
+    {
+        if (storedRecord is null || !TryLink(storedRecord.Url, out _)) return;
+        try
+        {
+            Clipboard.SetText(storedRecord.Url);
+            SetMessage("已复制链接。", isError: false);
+        }
+        catch (ExternalException) { SetMessage("暂时无法复制链接，请稍后再试。"); }
+    }
+
+    private void RetrySummary_Click(object sender, RoutedEventArgs e)
+    {
+        if (storedRecord is not null) RetrySummaryRequested?.Invoke(storedRecord);
+    }
+
+    public void SetCaptureTopic(string? topic)
+    {
+        captureTopic = topic;
+        RenderTopic();
+    }
+
+    private void RenderTopic()
+    {
+        var mode = storedRecord is null ? "收录小卡" : "收录详情";
+        ModeTitle.Text = captureTopic is null ? mode : $"{mode} · {captureTopic}";
+        ModeTitle.ToolTip = ModeTitle.Text;
+        AssignTopicButton.Visibility = storedRecord is not null &&
+            (captureTopic is null || !storedRecord.Tags.Contains(captureTopic, StringComparer.OrdinalIgnoreCase))
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void AssignTopic_Click(object sender, RoutedEventArgs e)
+    {
+        if (storedRecord is not null) AssignTopicRequested?.Invoke(storedRecord);
+    }
+
+    private void SetMessage(string? message, bool isError = true)
+    {
+        SaveMessage.Text = message ?? "";
+        SaveMessage.Visibility = string.IsNullOrWhiteSpace(message) ? Visibility.Collapsed : Visibility.Visible;
+        SaveMessage.SetResourceReference(TextBlock.ForegroundProperty, isError ? "EmberDanger" : "EmberMuted");
+        if (SaveMessage.Visibility == Visibility.Visible)
+            UIElementAutomationPeer.CreatePeerForElement(SaveMessage)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private static bool TryLink(string url, out Uri? parsed)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out parsed) && parsed.Scheme is ("http" or "https") && parsed.Host.Length > 0) return true;
+        parsed = null;
+        return false;
     }
 
     private void Library_Click(object sender, RoutedEventArgs e) => LibraryRequested?.Invoke();
     private void Fold_Click(object sender, RoutedEventArgs e) => OrbRequested?.Invoke();
     private void Edit_Click(object sender, RoutedEventArgs e)
     {
-        if (storedRecord != null) RecordRequested?.Invoke(storedRecord);
+        if (storedRecord is not null) RecordRequested?.Invoke(storedRecord);
     }
     private void HandleKeys(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { e.Handled = true; OrbRequested?.Invoke(); }
+        if (e.Key != Key.Escape) return;
+        e.Handled = true;
+        OrbRequested?.Invoke();
     }
     private void MoveCard(object sender, MouseButtonEventArgs e)
     {
@@ -107,104 +258,202 @@ public partial class CaptureCardWindow : Window
         DragMove();
         CompactDock.Place(this, afterDrag: true);
     }
-    public void SetShortcutAvailable(bool available) =>
-        SaveButton.ToolTip = available ? "Ctrl+Alt+J 可打开收录小卡" : "全局快捷键当前不可用";
 }
+
+public enum CaptureOrbState { Ready, Unidentified, Unsaved, Saving, Saved, Ambiguous, Error }
 
 public partial class OrbWindow : Window
 {
-    private PageContext page;
-    private Point dragStart;
+    private const int WindowExtendedStyle = -20;
+    private const int NoActivateStyle = 0x08000000;
+    private const int MouseActivateMessage = 0x21;
+    private const int DoNotActivate = 3;
+
+    private CaptureOrbState state;
+    private string? stateMessage;
+    private string? notice;
+    private bool shortcutAvailable = true;
+    private string? captureTopic;
+    private bool oneShotTopic;
     private bool pressed;
     private bool dragged;
-    private string? notice;
+    private Point pressPointer;
+    private Point pressPosition;
+    private readonly DispatcherTimer pointerTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(2) };
-    public event Action? CardRequested;
 
-    public OrbWindow(PageContext page)
+    public event Action? CaptureRequested;
+    public event Action? ManualCaptureRequested;
+    public event Action? LibraryRequested;
+    public event Action? TopicRequested;
+    public event Action? AutomaticTopicRequested;
+
+    public OrbWindow()
     {
-        this.page = page;
         InitializeComponent();
-        noticeTimer.Tick += (_, _) => { noticeTimer.Stop(); notice = null; Refresh(); };
-        Closed += (_, _) => noticeTimer.Stop();
+        pointerTimer.Tick += (_, _) =>
+        {
+            if (CompactDock.IsLeftButtonDown) MoveWhilePressed();
+            else FinishPress();
+        };
+        noticeTimer.Tick += (_, _) => { noticeTimer.Stop(); notice = null; Render(); };
+        Closed += (_, _) => { CancelPress(); noticeTimer.Stop(); };
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible) Dispatcher.BeginInvoke(new Action(() => CompactDock.Place(this)), DispatcherPriority.Loaded);
+            else CancelPress();
         };
-        Refresh();
+        Render();
     }
 
-    public void UpdatePage(PageContext next)
+    protected override void OnSourceInitialized(EventArgs e)
     {
-        if (page.Url != next.Url || page.Title != next.Title) { noticeTimer.Stop(); notice = null; }
-        page = next;
-        Refresh();
+        base.OnSourceInitialized(e);
+        var handle = new WindowInteropHelper(this).Handle;
+        var style = GetWindowLongW(handle, WindowExtendedStyle);
+        SetWindowLongW(handle, WindowExtendedStyle, style | NoActivateStyle);
+        HwndSource.FromHwnd(handle)?.AddHook(PreventMouseActivation);
+    }
+
+    private static IntPtr PreventMouseActivation(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message != MouseActivateMessage) return IntPtr.Zero;
+        handled = true;
+        return (IntPtr)DoNotActivate;
+    }
+
+    public void SetState(CaptureOrbState next, string? message = null)
+    {
+        if (state == next && stateMessage == message) return;
+        state = next;
+        stateMessage = message;
+        noticeTimer.Stop();
+        notice = null;
+        Render();
     }
 
     public void ShowStatus(string message)
     {
         noticeTimer.Stop();
         notice = message;
-        Refresh();
+        Render();
         noticeTimer.Start();
     }
 
     public void SetShortcutAvailable(bool available)
     {
-        Shortcut.Text = available ? "Ctrl+Alt+J" : "打开小卡";
-        Refresh();
+        shortcutAvailable = available;
+        Render();
     }
 
-    private void Refresh()
+    public void SetCaptureTopic(string? topic, bool oneShot = false)
     {
-        int? percent = page.Progress.HasValue ? Math.Clamp(page.Progress.Value, 0, 100) : null;
-        Status.Text = notice ?? (percent.HasValue ? (page.IsExample ? "示例 " : "阅读 ") + percent + "%" :
-            string.IsNullOrEmpty(page.Title) && string.IsNullOrEmpty(page.Url) ? "等待网页" : page.IsExample ? "示例网页" : "当前网页");
-        AutomationProperties.SetName(OpenCard, "打开收录小卡，" + Shortcut.Text + "，" + Status.Text);
-        if (percent is null or 0) { Arc.Data = null; return; }
-        if (percent == 100) { Arc.Data = new EllipseGeometry(new Point(15,15),13,13); return; }
-        double angle = Math.PI * percent.Value / 50;
-        Point end = new(15 + 13 * Math.Sin(angle), 15 - 13 * Math.Cos(angle));
-        var shape = new StreamGeometry();
-        using (var ctx = shape.Open())
+        if (captureTopic == topic && oneShotTopic == oneShot) return;
+        captureTopic = topic;
+        oneShotTopic = oneShot;
+        Render();
+    }
+
+    private void Render()
+    {
+        TopicLabel.Text = captureTopic ?? "待匹配知识点";
+        Status.Text = state switch
         {
-            ctx.BeginFigure(new Point(15,2), false, false);
-            ctx.ArcTo(end, new Size(13,13), 0, percent > 50, SweepDirection.Clockwise, true, false);
+            CaptureOrbState.Unsaved => "可收录",
+            CaptureOrbState.Saving => "正在收录",
+            CaptureOrbState.Saved => "已收录",
+            CaptureOrbState.Ambiguous => "未确认来源",
+            CaptureOrbState.Unidentified => "未识别来源",
+            CaptureOrbState.Error => "收录失败",
+            _ => "点击收录"
+        };
+        if (!string.IsNullOrWhiteSpace(notice)) Status.Text = notice;
+        Status.SetResourceReference(TextBlock.ForegroundProperty, state switch
+        {
+            CaptureOrbState.Saved => "EmberSuccess",
+            CaptureOrbState.Ambiguous => "EmberWarning",
+            CaptureOrbState.Error => "EmberDanger",
+            _ => "EmberMuted"
+        });
+        var action = state == CaptureOrbState.Saved ? "查看已收录网页" : "收录当前内容";
+        var shortcuts = shortcutAvailable ? "（Ctrl+Alt+J）" : "";
+        var details = stateMessage ?? Status.Text;
+        var contextLabel = captureTopic is null ? "根据当前资料匹配知识点" :
+            oneShotTopic ? $"下次收录 · {captureTopic}" : $"自动匹配 · {captureTopic}";
+        OpenCard.ToolTip = $"{contextLabel}\n{details}\n{action}{shortcuts} · 右键指定知识点或手动粘贴";
+        AutomationProperties.SetName(OpenCard, $"{action}，{details}");
+        if (state == CaptureOrbState.Saving)
+        {
+            var shape = new StreamGeometry();
+            using (var context = shape.Open())
+            {
+                context.BeginFigure(new Point(15, 2), false, false);
+                context.ArcTo(new Point(28, 15), new Size(13, 13), 0, false, SweepDirection.Clockwise, true, false);
+            }
+            shape.Freeze();
+            Arc.Data = shape;
         }
-        shape.Freeze();
-        Arc.Data = shape;
+        else Arc.Data = state == CaptureOrbState.Saved ? new EllipseGeometry(new Point(15, 15), 13, 13) : null;
     }
 
-    private void Card_Click(object sender, RoutedEventArgs e)
+    private void RequestCapture()
     {
-        if (dragged && Mouse.PrimaryDevice.LeftButton == MouseButtonState.Pressed) return;
-        CardRequested?.Invoke();
+        if (state != CaptureOrbState.Saving) CaptureRequested?.Invoke();
     }
+    private void Card_Click(object sender, RoutedEventArgs e) => RequestCapture();
+    private void Manual_Click(object sender, RoutedEventArgs e) => ManualCaptureRequested?.Invoke();
+    private void Topic_Click(object sender, RoutedEventArgs e) => TopicRequested?.Invoke();
+    private void AutomaticTopic_Click(object sender, RoutedEventArgs e) => AutomaticTopicRequested?.Invoke();
+    private void Library_Click(object sender, RoutedEventArgs e) => LibraryRequested?.Invoke();
+
     private void StartDrag(object sender, MouseButtonEventArgs e)
     {
-        dragStart = e.GetPosition(this);
+        if (!CompactDock.TryGetPosition(this, out pressPosition) || !CompactDock.TryGetPointer(out pressPointer)) return;
         pressed = true;
         dragged = false;
-    }
-    private void TrackDrag(object sender, MouseEventArgs e)
-    {
-        if (!pressed || e.LeftButton != MouseButtonState.Pressed) return;
-        var delta = e.GetPosition(this) - dragStart;
-        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        pressed = false;
-        dragged = true;
-        Mouse.Capture(null);
-        DragMove();
-        CompactDock.Place(this, afterDrag: true);
-        dragged = false;
+        OpenCard.CaptureMouse();
+        pointerTimer.Start();
         e.Handled = true;
     }
+
+    private void MoveWhilePressed()
+    {
+        if (!pressed || !CompactDock.TryGetPointer(out var pointer)) return;
+        var delta = pointer - pressPointer;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        if (!dragged && Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance * dpi.DpiScaleX &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance * dpi.DpiScaleY) return;
+        dragged = true;
+        CompactDock.Move(this, pressPosition + delta);
+    }
+
     private void EndDrag(object sender, MouseButtonEventArgs e)
     {
-        pressed = false;
-        if (dragged) e.Handled = true;
+        if (!pressed) return;
+        e.Handled = true;
+        FinishPress();
     }
+
+    private void FinishPress()
+    {
+        if (!pressed) return;
+        MoveWhilePressed();
+        var didDrag = dragged;
+        CancelPress();
+        if (didDrag) CompactDock.Place(this, afterDrag: true);
+        else if (CompactDock.ContainsPointer(this)) RequestCapture();
+    }
+
+    private void CancelPress()
+    {
+        pressed = false;
+        dragged = false;
+        pointerTimer.Stop();
+        if (OpenCard.IsMouseCaptured) OpenCard.ReleaseMouseCapture();
+    }
+
+    [DllImport("user32.dll")] private static extern int GetWindowLongW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")] private static extern int SetWindowLongW(IntPtr hwnd, int index, int value);
 }
 
 // Keep the card and orb together when changing forms. Work in physical monitor coordinates
@@ -219,11 +468,35 @@ internal static class CompactDock
     [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out PixelPoint point);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
 
     private static PixelPoint? monitorPoint;
     private static bool right = true;
     private static double centerY = .64;
+
+    internal static bool IsLeftButtonDown => (GetAsyncKeyState(1) & 0x8000) != 0;
+
+    internal static bool TryGetPointer(out Point point)
+    {
+        var found = GetCursorPos(out var cursor);
+        point = new Point(cursor.X, cursor.Y);
+        return found;
+    }
+
+    internal static bool TryGetPosition(Window window, out Point point)
+    {
+        var found = GetWindowRect(new WindowInteropHelper(window).Handle, out var rect);
+        point = new Point(rect.Left, rect.Top);
+        return found;
+    }
+
+    internal static void Move(Window window, Point position) =>
+        SetWindowPos(new WindowInteropHelper(window).Handle, IntPtr.Zero, (int)position.X, (int)position.Y, 0, 0, 0x15);
+
+    internal static bool ContainsPointer(Window window) =>
+        GetWindowRect(new WindowInteropHelper(window).Handle, out var rect) && GetCursorPos(out var point) &&
+        point.X >= rect.Left && point.X < rect.Right && point.Y >= rect.Top && point.Y < rect.Bottom;
 
     public static void Place(Window window, bool afterDrag = false)
     {

@@ -1,13 +1,20 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [string]$AppPath = (Join-Path $PSScriptRoot '..\Windows\TranSnowEmber.exe')
+    [string]$AppPath
 )
 
 $ErrorActionPreference = 'Stop'
-$exe = (Get-Item -LiteralPath $AppPath).FullName
-if ([IO.Path]::GetFileName($exe) -ine 'TranSnowEmber.exe') {
+if ([string]::IsNullOrWhiteSpace($AppPath)) {
+    $AppPath = Join-Path $PSScriptRoot '..\TranSnowEmber.exe'
+    if (-not (Test-Path -LiteralPath $AppPath -PathType Leaf)) {
+        $AppPath = Join-Path $PSScriptRoot '..\artifacts\publish\win-x64\TranSnowEmber.exe'
+    }
+}
+$app = Get-Item -LiteralPath $AppPath
+if ($app -isnot [IO.FileInfo] -or $app.Name -ine 'TranSnowEmber.exe') {
     throw 'Please select the published TranSnowEmber.exe.'
 }
+$exe = $app.FullName
 $name = 'cn.transnow.ember'
 $config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'manifest.json') -Encoding UTF8 -Raw | ConvertFrom-Json
 $sha = [Security.Cryptography.SHA256]::Create()
@@ -20,7 +27,7 @@ $extensionId = -join $(foreach ($byte in $digest[0..15]) {
     [char](97 + ($byte -shr 4))
     [char](97 + ($byte -band 15))
 })
-$dir = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'TranSnowEmber\NativeMessaging'
+$dir = Join-Path $app.DirectoryName 'NativeMessaging'
 $manifest = Join-Path $dir "$name.json"
 if ($PSCmdlet.ShouldProcess($manifest, "Register the current user's Edge and Chrome native host for $exe")) {
     [IO.Directory]::CreateDirectory($dir) | Out-Null

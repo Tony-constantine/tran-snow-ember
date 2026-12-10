@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace TranSnowEmber;
@@ -7,14 +8,20 @@ namespace TranSnowEmber;
 internal static class EmberSqlite
 {
     internal const int ApplicationId = 1414743365;
-    internal const int Version = 1;
-    private static readonly (string Type, string[] Names)[] SchemaObjects =
+    internal const int Version = 3;
+    private static readonly string[] Migrations = ["001-initial.sql", "002-capture.sql", "003-summary-override.sql"];
+    private static readonly (string Type, string[] Names)[] InitialSchemaObjects =
     [
         ("table", ["study_record", "tag", "study_record_tag", "study_record_paper", "workspace_setting", "import_item", "import_issue"]),
         ("index", ["study_record_by_creation", "study_record_by_review", "study_record_by_url_key", "study_record_tag_by_tag",
             "study_record_paper_by_paper", "import_item_by_record", "import_issue_by_legacy_id"]),
         ("trigger", ["study_record_paper_requires_paper_on_insert", "study_record_paper_requires_paper_on_update",
             "study_record_keeps_linked_paper_kind"])
+    ];
+    private static readonly (string Type, string[] Names)[] CaptureSchemaObjects =
+    [
+        ("table", ["record_capture", "capture_summary"]),
+        ("index", ["record_capture_identity", "capture_summary_pending"])
     ];
 
     internal static SqliteConnection Open(string path, SqliteOpenMode mode)
@@ -49,37 +56,81 @@ internal static class EmberSqlite
             throw new InvalidDataException("无法启用记录库的回滚日志。");
     }
 
-    internal static void Initialize(SqliteConnection connection, SqliteTransaction transaction)
+    internal static void Initialize(SqliteConnection connection, SqliteTransaction transaction, int version = Version)
     {
-        using var stream = typeof(EmberSqlite).Assembly.GetManifestResourceStream("TranSnowEmber.Schema.001-initial.sql")
-            ?? throw new InvalidDataException("应用缺少首版数据库架构。");
-        using var reader = new StreamReader(stream);
-        Execute(connection, transaction, reader.ReadToEnd());
+        if (version is < 1 or > Version)
+            throw new ArgumentOutOfRangeException(nameof(version));
+        ApplyMigrations(connection, transaction, 0, version);
     }
 
-    internal static void Validate(SqliteConnection connection)
+    internal static void Migrate(SqliteConnection connection, int currentVersion, string dataDirectory)
     {
-        var identity = Convert.ToInt32(Scalar(connection, null, "PRAGMA application_id"));
-        var version = Convert.ToInt32(Scalar(connection, null, "PRAGMA user_version"));
+        if (currentVersion == Version)
+            return;
+        if (currentVersion < 1 || currentVersion > Version)
+            throw new InvalidDataException($"无法将架构版号 {currentVersion} 升级到 {Version}。");
+
+        var backupFolder = Path.Combine(dataDirectory, "Backups");
+        Directory.CreateDirectory(backupFolder);
+        var backupPath = Path.Combine(backupFolder,
+            $"before-schema-v{Version}-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.db");
+        using (var snapshot = Open(backupPath, SqliteOpenMode.ReadWriteCreate))
+        {
+            connection.BackupDatabase(snapshot);
+            SetJournalMode(snapshot);
+            Validate(snapshot);
+            if (!string.Equals(Scalar(snapshot, null, "PRAGMA integrity_check") as string, "ok", StringComparison.Ordinal))
+                throw new InvalidDataException("升级前的工作区副本完整性校验失败。");
+        }
+
+        using var transaction = connection.BeginTransaction(deferred: false);
+        ApplyMigrations(connection, transaction, currentVersion, Version);
+        if (Validate(connection, transaction) != Version)
+            throw new InvalidDataException("工作区未升级到应用支持的架构版号。");
+        transaction.Commit();
+    }
+
+    private static void ApplyMigrations(SqliteConnection connection, SqliteTransaction transaction,
+        int currentVersion, int targetVersion)
+    {
+        for (int version = currentVersion; version < targetVersion; version++)
+        {
+            var name = Migrations[version];
+            using var stream = typeof(EmberSqlite).Assembly.GetManifestResourceStream("TranSnowEmber.Schema." + name)
+                ?? throw new InvalidDataException("应用缺少数据库迁移资源 " + name);
+            using var reader = new StreamReader(stream);
+            Execute(connection, transaction, reader.ReadToEnd());
+        }
+    }
+
+    internal static int Validate(SqliteConnection connection, SqliteTransaction? transaction = null)
+    {
+        var identity = Convert.ToInt32(Scalar(connection, transaction, "PRAGMA application_id"));
+        var version = Convert.ToInt32(Scalar(connection, transaction, "PRAGMA user_version"));
         if (identity != ApplicationId)
             throw new InvalidDataException("所选数据库不是雪烬工作区。");
-        if (version != Version)
+        if (version is < 1 or > Version)
             throw new InvalidDataException($"无法读取架构版号 {version}，请使用支持该版号的雪烬程序。");
 
-        using (var command = Command(connection, null, "SELECT type, name FROM sqlite_schema"))
+        using (var command = Command(connection, transaction, "SELECT type, name FROM sqlite_schema"))
         using (var reader = command.ExecuteReader())
         {
             var names = new HashSet<(string, string)>();
             while (reader.Read())
                 names.Add((reader.GetString(0), reader.GetString(1)));
-            if (SchemaObjects.Any(group => group.Names.Any(name => !names.Contains((group.Type, name)))))
+            var schema = version < 2 ? InitialSchemaObjects : InitialSchemaObjects.Concat(CaptureSchemaObjects);
+            if (schema.Any(group => group.Names.Any(name => !names.Contains((group.Type, name)))))
                 throw new InvalidDataException("雪烬数据库缺少必需的数据表、索引或关联约束。");
         }
-        if (Scalar(connection, null, "PRAGMA foreign_key_check") is not null || Scalar(connection, null, """
+        if (version >= 3 && Scalar(connection, transaction,
+            "SELECT 1 FROM pragma_table_info('study_record') WHERE name = 'summary_cleared'") is null)
+            throw new InvalidDataException("雪烬数据库缺少内容总结设置字段。");
+        if (Scalar(connection, transaction, "PRAGMA foreign_key_check") is not null || Scalar(connection, transaction, """
             SELECT 1 FROM study_record_paper link JOIN study_record paper ON paper.id = link.paper_id
             WHERE paper.kind <> 'paper' LIMIT 1
             """) is not null)
             throw new InvalidDataException("雪烬数据库含有无效的资料关联。");
+        return version;
     }
 
     internal static SqliteCommand Command(SqliteConnection connection, SqliteTransaction? transaction,
@@ -126,18 +177,24 @@ internal static class EmberSqlite
         string? id = null)
     {
         const string columns = """
-            SELECT id, kind, title, summary, source, url, created_utc_ms, created_offset_min, review_first, revision
-            FROM study_record
+            SELECT r.id, r.kind, r.title, r.summary, r.source, r.url, r.created_utc_ms,
+                   r.created_offset_min, r.review_first, r.revision,
+                   c.title, c.original_url, c.source, c.kind, c.scope, c.original_text, c.document_identity,
+                   c.source_key, c.content_sha256, s.state, s.generated_summary, s.suggested_tags_json, s.error,
+                   r.summary_cleared
+            FROM study_record r
+            LEFT JOIN record_capture c ON c.record_id = r.id
+            LEFT JOIN capture_summary s ON s.record_id = r.id
             """;
         var rows = new List<StudyRecord>();
-        var where = id is null ? "" : " WHERE id = $id ";
+        var where = id is null ? "" : " WHERE r.id = $id ";
         var args = id is null ? [] : new (string, object?)[] { ("$id", id) };
-        using (var command = Command(connection, transaction, columns + where + " ORDER BY created_utc_ms DESC, id", args))
+        using (var command = Command(connection, transaction, columns + where + " ORDER BY r.created_utc_ms DESC, r.id", args))
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
             {
-                rows.Add(new StudyRecord
+                var record = new StudyRecord
                 {
                     Id = reader.GetString(0),
                     Kind = reader.GetString(1),
@@ -148,8 +205,32 @@ internal static class EmberSqlite
                     Created = DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6))
                         .ToOffset(TimeSpan.FromMinutes(reader.GetInt32(7))),
                     ReviewFirst = reader.GetBoolean(8),
-                    Revision = reader.GetInt64(9)
-                });
+                    Revision = reader.GetInt64(9),
+                    SummaryCleared = reader.GetBoolean(23)
+                };
+                if (!reader.IsDBNull(10))
+                {
+                    var savedTitle = reader.GetString(10);
+                    var url = reader.GetString(11);
+                    var title = CaptureContentCleaner.CleanTitle(savedTitle, url);
+                    var scope = ReadScope(reader.GetString(14));
+                    var text = reader.GetString(15);
+                    if (scope == CaptureScope.AccessibleText)
+                        text = CaptureContentCleaner.CleanExcerpt(text, url, title);
+                    if (record.Title.Equals(savedTitle, StringComparison.Ordinal))
+                        record.Title = title;
+                    record.Capture = new(title, url, reader.GetString(12), reader.GetString(13), scope, text, reader.GetString(16));
+                    record.CaptureSourceKey = reader.IsDBNull(17) ? null : reader.GetString(17);
+                    record.CaptureContentSha256 = reader.GetString(18);
+                }
+                if (!reader.IsDBNull(19))
+                {
+                    record.SummaryState = Enum.Parse<CaptureSummaryState>(reader.GetString(19), ignoreCase: true);
+                    record.GeneratedSummary = reader.GetString(20);
+                    record.SuggestedTags = JsonSerializer.Deserialize<string[]>(reader.GetString(21)) ?? [];
+                    record.SummaryError = reader.GetString(22);
+                }
+                rows.Add(record);
             }
         }
         if (rows.Count == 0)
@@ -173,6 +254,22 @@ internal static class EmberSqlite
                 add(byId[reader.GetString(0)], reader.GetString(1));
         }
     }
+
+    internal static string ScopeKey(CaptureScope scope) => scope switch
+    {
+        CaptureScope.LinkOnly => "link",
+        CaptureScope.AccessibleText => "accessible",
+        CaptureScope.Selection => "selection",
+        _ => throw new ArgumentException("未知的收录范围。", nameof(scope))
+    };
+
+    private static CaptureScope ReadScope(string value) => value switch
+    {
+        "link" => CaptureScope.LinkOnly,
+        "accessible" => CaptureScope.AccessibleText,
+        "selection" => CaptureScope.Selection,
+        _ => throw new InvalidDataException("记录含有未知的原文收录范围。")
+    };
 
     internal static string? PageKey(string? url)
     {
@@ -210,6 +307,7 @@ internal static class EmberSqlite
         {
             ("$id", record.Id), ("$kind", record.Kind), ("$title", record.Title.Trim()),
             ("$summary", record.Summary ?? ""), ("$source", record.Source ?? ""),
+            ("$summaryCleared", record.SummaryCleared && string.IsNullOrWhiteSpace(record.Summary)),
             ("$url", record.Url ?? ""), ("$urlKey", record.Kind == "web" ? PageKey(record.Url) : null),
             ("$created", record.Created.ToUnixTimeMilliseconds()), ("$offset", (int)record.Created.Offset.TotalMinutes),
             ("$updated", time), ("$review", record.ReviewFirst ? 1 : 0)
@@ -218,7 +316,7 @@ internal static class EmberSqlite
         {
             var affected = Execute(connection, transaction, """
                 UPDATE study_record
-                SET kind = $kind, title = $title, summary = $summary, source = $source,
+                SET kind = $kind, title = $title, summary = $summary, summary_cleared = $summaryCleared, source = $source,
                     url = $url, url_key = $urlKey, created_utc_ms = $created, created_offset_min = $offset,
                     updated_utc_ms = $updated, review_first = $review, revision = revision + 1
                 WHERE id = $id AND revision = $revision
@@ -229,9 +327,9 @@ internal static class EmberSqlite
         else
         {
             Execute(connection, transaction, """
-                INSERT INTO study_record (id, kind, title, summary, source, url, url_key, created_utc_ms,
+                INSERT INTO study_record (id, kind, title, summary, summary_cleared, source, url, url_key, created_utc_ms,
                     created_offset_min, updated_utc_ms, review_first)
-                VALUES ($id, $kind, $title, $summary, $source, $url, $urlKey, $created, $offset, $updated, $review)
+                VALUES ($id, $kind, $title, $summary, $summaryCleared, $source, $url, $urlKey, $created, $offset, $updated, $review)
                 """, args);
         }
 

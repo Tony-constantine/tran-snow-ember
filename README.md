@@ -8,28 +8,42 @@ TranSnow 系列的第二个产品。TranSnow 解决"读不懂英文论文"（译
 
 **觉得有用就收录。遇到特别容易看懂的文章，点一下「复习优先」，下次搜这个知识点就先看它。**
 
-## Windows 桌面原型
+## Windows 桌面版
 
-双击 [TranSnowEmber.exe](Windows/TranSnowEmber.exe) 打开雪烬。发布目录内的 EXE、DLL 和两个 JSON 文件须放在一起。本版本使用 Windows x64 和 .NET 8 Desktop Runtime。主窗口可最小化、最大化和调整大小。
-
-![Windows 学习记录库主窗口](docs/Windows主窗口.png)
+当前源码使用 WPF、.NET 10 LTS 和 Microsoft.Data.Sqlite。构建后，打开发布目录中的 `TranSnowEmber.exe`。自包含的 Windows x64 发布目录带有桌面运行时和 SQLite，复制或解压时保留完整目录。
 
 | 窗口 | 用途 |
 | --- | --- |
-| 记录库 | 按标题、标签或总结搜索。从列表或知识图谱选择记录，在右侧查看标题、标签、时间和总结，点「编辑」修改，有链接时可直接回到原文。 |
-| 小卡片 | 在正在阅读的窗口旁核对网页标题和简短总结，点「保存学习足迹」即可收录。再次打开同一页会显示已保存记录。 |
-| 悬浮球 | 拖到屏幕边缘，单击展开小卡。连接浏览器后显示页面的实际阅读百分比。系统快捷键 `Ctrl+Alt+J` 可唤出或收起小卡。 |
+| 记录库 | 搜索、筛选、录入和编辑学习记录。在列表或图谱中选择资料，可在页内或弹窗中阅读详情。有有效网页链接时可打开原文。 |
+| 小卡片 | 展示已收录资料的标题、来源和摘要，可直接打开记录库中的对应记录。 |
+| 悬浮球 | 与记录库同时显示。点击或按 `Ctrl+Alt+J` 收录当前资料。多来源难以区分时可选择目标，识别受限时可粘贴。 |
 
-首次打开包含 29 条演示记录和 5 篇论文。未连接浏览器时，小卡提供一篇明确标为示例的文章。个人更改保存在当前 Windows 用户的 `%LOCALAPPDATA%\TranSnowEmber\records.json`。桌面版有独立记录库，旧 HTML 的浏览器本地数据仍由原浏览器保存。
+首次运行可以创建空库、导入桌面原型的 `records.json`、恢复备份或载入演示记录。默认数据库为程序旁的 `Data/ember.db`，另选工作区时在程序旁保存 `machine.json`。侧栏「数据与设置」支持导出备份、校验并恢复到新工作区，以及切换到已有资料库。备份默认从当前工作区选择保存位置，临时文件随导出位置存放。桌面原型 JSON 一般位于 `%LOCALAPPDATA%\TranSnowEmber\records.json`。旧 HTML 的历史数据仍在原浏览器中。
 
-要收录真实网页，可安装随项目提供的 [Edge / Chrome 浏览器伴侣](BrowserExtension/README.md)。在文章页点击扩展图标或按 `Alt+Shift+J`，原生小卡会收到页面标题、链接和简短描述。现阶段取网页描述或正文首段，Ollama 总结仍是后续功能。
+切换到要收录的标签页后，悬浮球会识别当前页面并匹配知识点。点击悬浮球或按 `Ctrl+Alt+J` 收录，无法可靠匹配时可选择或创建知识点。仅取得链接时可尝试补读公开网页正文，包括微信公众号公开文章。侧栏「知识点」旁的 `+` 可新增知识点，进入知识点页面可改名。知识点索引支持导入 TXT，默认用文件名命名知识点。在「数据与设置」选择 Ollama 模型后，收录的原文会在本机异步生成「内容总结」，可以从资料详情编辑。关闭主窗口后应用留在 Windows 通知区域，通过托盘菜单「退出雪烬」结束。 [收录和识别规则](docs/desktop-development/06-桌面悬浮球收录.md)
+
+### 构建与发布
+
+发布前在 `Desktop/TranSnowEmber.csproj` 更新 `Version`，再从项目根目录运行以下命令。脚本使用仓库内的 NuGet 缓存和临时目录。缓存齐全时可加 `-Offline` 离线发布。
+
+```powershell
+.\scripts\publish-windows.ps1
+```
+
+| 项目目录 | 内容 |
+| --- | --- |
+| `artifacts/publish/v1.0.4/` | 可直接运行的当前桌面版。各版默认资料库位于各自的 `Data/`。 |
+| `artifacts/releases/` | 按版本保存 Windows x64 发布 ZIP 和 SHA-256 校验文件。 |
+| `artifacts/previews/` | Windows 和 HTML 界面预览。 |
+| `artifacts/.work/` | 本地依赖、构建临时文件和验收存档。 |
 
 ## 项目文件
 
-- [Desktop](Desktop/) 包含 C# / WPF 源码。使用 `dotnet build Desktop/TranSnowEmber.csproj -c Release` 构建，使用 `dotnet publish Desktop/TranSnowEmber.csproj -c Release --no-self-contained -o Windows` 更新发布目录。
-- [Windows](Windows/) 包含可直接启动的桌面版。
-- [BrowserExtension](BrowserExtension/) 包含可选浏览器伴侣与当前用户注册脚本。
-- [旧版 HTML 交互稿](<TranSnow Ember - 学习记录库.html>) 保留早期方案的交互示例。产品的主入口是上方的 Windows 程序。
+- [Desktop](Desktop/) 包含 C# / WPF 和 SQLite 源码。
+- [Windows](Windows/) 保留旧 .NET 8 桌面原型。
+- [BrowserExtension](BrowserExtension/) 保留旧版浏览器伴侣源码。
+- [紧凑版 HTML 交互稿](<TranSnow Ember - 学习记录库-apple.html>) 是当前桌面布局的参考。
+- [桌面开发资料](docs/desktop-development/) 记录数据契约、导入及备份格式、平台依赖与验收矩阵。
 
 ## 文档阅读顺序
 

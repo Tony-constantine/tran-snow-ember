@@ -20,7 +20,26 @@ public sealed class StudyRecord
     public DateTimeOffset Created { get; set; } = DateTimeOffset.Now;
     public bool ReviewFirst { get; set; }
     public long Revision { get; set; }
+    public CaptureSource? Capture { get; internal set; }
+    public CaptureSummaryState SummaryState { get; internal set; }
+    public string GeneratedSummary { get; internal set; } = "";
+    public string ContentSummary => !string.IsNullOrWhiteSpace(Summary) ? Summary :
+        !SummaryCleared && SummaryState == CaptureSummaryState.Completed ? GeneratedSummary : "";
+    internal bool SummaryCleared { get; set; }
+    public string[] SuggestedTags { get; internal set; } = [];
+    public string SummaryError { get; internal set; } = "";
+    internal string? CaptureSourceKey { get; set; }
+    internal string CaptureContentSha256 { get; set; } = "";
 }
+
+public enum CaptureScope { LinkOnly, AccessibleText, Selection }
+public enum CaptureSummaryState { None, Pending, Running, Completed, Failed }
+
+public sealed record CaptureSource(string Title, string Url, string Source, string Kind, CaptureScope Scope,
+    string OriginalText, string DocumentIdentity = "");
+
+public sealed record CaptureSaveResult(StudyRecord Record, bool Added);
+public sealed record CaptureSummaryJob(string RecordId, string Token, string Title, string OriginalText, string? Topic = null);
 
 public sealed class PageContext
 {
@@ -72,7 +91,12 @@ public sealed partial class LibraryStore : IDisposable
         WorkspaceRoot = ResolveWorkspaceRoot(workspaceRoot);
         var folder = Path.Combine(WorkspaceRoot, "Data");
         DatabasePath = Path.Combine(folder, "ember.db");
-        Directory.CreateDirectory(folder);
+        if (requireExisting)
+        {
+            if (!File.Exists(DatabasePath)) throw MissingDatabase();
+        }
+        else
+            Directory.CreateDirectory(folder);
         try
         {
             workspaceLock = new FileStream(Path.Combine(folder, ".ember.lock"), FileMode.OpenOrCreate,
@@ -87,14 +111,18 @@ public sealed partial class LibraryStore : IDisposable
         {
             if (!File.Exists(DatabasePath))
             {
-                if (requireExisting) throw new FileNotFoundException("所选工作区中没有雪烬资料库。", DatabasePath);
+                if (requireExisting) throw MissingDatabase();
                 CreateDatabase(initialImport, includeSamples, importValidRowsOnly);
             }
             else if (initialImport is not null || includeSamples)
                 throw new InvalidOperationException("该工作区已创建，请在设置中导入记录。");
             using var connection = EmberSqlite.Open(DatabasePath, SqliteOpenMode.ReadWrite);
-            EmberSqlite.Validate(connection);
+            var version = EmberSqlite.Validate(connection);
             EmberSqlite.SetJournalMode(connection);
+            EmberSqlite.Migrate(connection, version, folder);
+            EmberSqlite.Execute(connection, null, """
+                UPDATE capture_summary SET state = 'pending', token = '' WHERE state = 'running'
+                """);
             records = new(EmberSqlite.ReadRecords(connection, null));
         }
         catch (Exception error)
@@ -105,6 +133,8 @@ public sealed partial class LibraryStore : IDisposable
             throw;
         }
     }
+
+    private FileNotFoundException MissingDatabase() => new("所选工作区中没有雪烬资料库。", DatabasePath);
 
     private void CreateDatabase(LegacyImportPreview? import, bool includeSamples, bool validRowsOnly)
     {
@@ -123,7 +153,7 @@ public sealed partial class LibraryStore : IDisposable
                     WriteSetting(connection, transaction, "workspace_id", Guid.NewGuid().ToString("N"));
                     WriteSetting(connection, transaction, "detail_mode", "inline");
                     if (includeSamples)
-                        WriteImport(connection, transaction, ReadSamplePreview());
+                        SeedSamples(connection, transaction);
                     if (import is not null)
                         WriteImport(connection, transaction, import);
                     transaction.Commit();
@@ -136,6 +166,25 @@ public sealed partial class LibraryStore : IDisposable
         {
             File.Delete(stagingPath);
         }
+    }
+
+    private static void SeedSamples(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        WriteImport(connection, transaction, ReadSamplePreview());
+        var samples = ReadIdentities(connection, transaction, SampleImport);
+        if (!samples.TryGetValue("seq-paper", out var root) || root.Id is null) return;
+
+        string[] Materials(params string[] ids) => ids.Select(id => samples.GetValueOrDefault(id)?.Id)
+            .OfType<string>().ToArray();
+        var routes = new Dictionary<string, object>
+        {
+            [root.Id] = new[]
+            {
+                new { Title = "编码器与解码器怎样衔接？", MaterialIds = Materials("seq-csdn") },
+                new { Title = "模型怎样逐词生成译文？", MaterialIds = Materials("seq-zhihu", "seq-note") }
+            }
+        };
+        WriteSetting(connection, transaction, "study_routes", JsonSerializer.Serialize(routes));
     }
 
     public string? GetSetting(string key) => WithDatabase(connection =>
@@ -277,6 +326,81 @@ public sealed partial class LibraryStore : IDisposable
         return captured;
     });
 
+    public bool QueueCaptureSummary(string recordId) => WithDatabase(connection =>
+    {
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var queued = EnqueueSummary(connection, transaction, recordId, retryFailed: true);
+        var updated = queued ? EmberSqlite.ReadRecords(connection, transaction, recordId).Single() : null;
+        transaction.Commit();
+        if (updated is not null)
+            PublishRecord(updated);
+        return queued;
+    });
+
+    private static bool EnqueueSummary(SqliteConnection connection, SqliteTransaction transaction, string id, bool retryFailed) =>
+        EmberSqlite.Execute(connection, transaction, """
+            INSERT INTO capture_summary(record_id, state, updated_utc_ms)
+            SELECT record_id, 'pending', $updated FROM record_capture
+            WHERE record_id = $id AND scope <> 'link'
+            ON CONFLICT(record_id) DO UPDATE SET state = 'pending', error = '', updated_utc_ms = $updated
+                WHERE capture_summary.state = 'failed' AND $retry
+            """, ("$id", id), ("$updated", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), ("$retry", retryFailed)) != 0;
+
+    public CaptureSummaryJob? TryStartNextCaptureSummary() => WithDatabase<CaptureSummaryJob?>(connection =>
+    {
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var id = EmberSqlite.Scalar(connection, transaction, """
+            SELECT record_id FROM capture_summary WHERE state = 'pending' ORDER BY updated_utc_ms, record_id LIMIT 1
+            """) as string;
+        if (id is null)
+            return null;
+
+        var token = Guid.NewGuid().ToString("N");
+        EmberSqlite.Execute(connection, transaction, """
+            UPDATE capture_summary SET state = 'running', token = $token, updated_utc_ms = $updated
+            WHERE record_id = $id AND state = 'pending'
+            """, ("$id", id), ("$token", token), ("$updated", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+        var updated = EmberSqlite.ReadRecords(connection, transaction, id).Single();
+        var capture = updated.Capture!;
+        transaction.Commit();
+        PublishRecord(updated);
+        return new(id, token, capture.Title, capture.OriginalText, updated.Tags.FirstOrDefault());
+    });
+
+    public bool CompleteCaptureSummary(CaptureSummaryJob job, string? summary, string? error = null,
+        IEnumerable<string>? suggestedTags = null)
+    {
+        var text = summary?.Trim() ?? "";
+        var problem = error?.Trim() ?? "";
+        if (text.Length == 0 && problem.Length == 0)
+            problem = "未生成可用的总结。";
+        if (problem.Length != 0)
+            return FinishSummary(job, "failed", "", [], problem);
+        var tags = suggestedTags is null ? Array.Empty<string>() : EmberSqlite.NormalizeTags(suggestedTags).ToArray();
+        return FinishSummary(job, "completed", text, tags, "");
+    }
+
+    public bool ReleaseCaptureSummary(CaptureSummaryJob job) => FinishSummary(job, "pending", "", [], "");
+
+    private bool FinishSummary(CaptureSummaryJob job, string state, string text, string[] tags, string error)
+        => WithDatabase(connection =>
+        {
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var changed = EmberSqlite.Execute(connection, transaction, """
+                UPDATE capture_summary SET state = $state, token = '', generated_summary = $summary,
+                    suggested_tags_json = $tags, error = $error, updated_utc_ms = $updated
+                WHERE record_id = $id AND state = 'running' AND token = $token
+                """, ("$id", job.RecordId), ("$token", job.Token), ("$state", state), ("$summary", text),
+                ("$tags", JsonSerializer.Serialize(tags)), ("$error", error),
+                ("$updated", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            if (changed == 0)
+                return false;
+            var updated = EmberSqlite.ReadRecords(connection, transaction, job.RecordId).Single();
+            transaction.Commit();
+            PublishRecord(updated);
+            return true;
+        });
+
     private T WithDatabase<T>(Func<SqliteConnection, T> operation)
     {
         lock (gate)
@@ -342,7 +466,9 @@ public sealed partial class LibraryStore : IDisposable
             var current = Items.ToDictionary(record => record.Id, StringComparer.Ordinal);
             Items.Clear();
             foreach (var row in snapshot)
-                Items.Add(current.TryGetValue(row.Id, out var prior) && prior.Revision == row.Revision ? prior : row);
+                Items.Add(current.TryGetValue(row.Id, out var prior) && prior.Revision == row.Revision &&
+                    prior.SummaryState == row.SummaryState && prior.GeneratedSummary == row.GeneratedSummary &&
+                    prior.SummaryError == row.SummaryError && prior.SuggestedTags.SequenceEqual(row.SuggestedTags) ? prior : row);
             OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
             OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
             OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));

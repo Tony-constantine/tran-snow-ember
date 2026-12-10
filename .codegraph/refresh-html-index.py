@@ -10,7 +10,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "TranSnow Ember - 学习记录库.html"
+SOURCE = ROOT / "TranSnow Ember - 学习记录库-apple.html"
 INPUTS = ROOT / ".ember-codegraph-inputs"
 HEADER = f"// Generated from {SOURCE.name}. Line numbers match the HTML. Edit the HTML."
 
