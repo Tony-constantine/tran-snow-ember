@@ -1,13 +1,14 @@
 <Window x:Class="TranSnowEmber.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:TranSnowEmber"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="雪烬 · TranSnow Ember" Width="1300" Height="850" MinWidth="840" MinHeight="530"
-        WindowStyle="None" UseLayoutRounding="True"
+        AllowDrop="True" PreviewDragOver="LocalDragOver" PreviewDrop="LocalDrop" WindowStyle="None" UseLayoutRounding="True"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13"
         Foreground="{DynamicResource EmberText}" Background="{DynamicResource EmberBackground}" PreviewKeyDown="Window_KeyDown">
   <shell:WindowChrome.WindowChrome>
-    <shell:WindowChrome CaptionHeight="50" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    <shell:WindowChrome CaptionHeight="42" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="12" UseAeroCaptionButtons="False"/>
   </shell:WindowChrome.WindowChrome>
   <Window.Resources>
     <Style x:Key="ScrollPageButton" TargetType="RepeatButton">
@@ -43,7 +44,8 @@
           <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource EmberFocus}"/></Trigger>
+          <Trigger Property="BorderThickness" Value="0,0,0,2"><Setter TargetName="Frame" Property="CornerRadius" Value="0"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Opacity" Value=".88"/></Trigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Opacity" Value=".72"/></Trigger>
           <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource EmberFocus}"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value=".45"/></Trigger>
@@ -83,20 +85,36 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="RailButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+      <Setter Property="Foreground" Value="{DynamicResource EmberText}"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="10,4"/>
       <Setter Property="Margin" Value="0,1,0,2"/><Setter Property="MinHeight" Value="36"/>
+    </Style>
+    <Style x:Key="NavigationRailButton" TargetType="Button" BasedOn="{StaticResource RailButton}">
+      <Setter Property="Padding" Value="10,3"/><Setter Property="Margin" Value="0,0,0,1"/>
+      <Setter Property="MinHeight" Value="{Binding NavigationRowHeight, RelativeSource={RelativeSource AncestorType=Window}}"/>
     </Style>
     <Style x:Key="FilterChip" TargetType="Button" BasedOn="{StaticResource QuietButton}">
       <Setter Property="MinHeight" Value="30"/><Setter Property="Padding" Value="9,3"/>
       <Setter Property="Margin" Value="0,1,3,1"/>
     </Style>
     <Style x:Key="PageAction" TargetType="Button" BasedOn="{StaticResource ActionButton}">
-      <Setter Property="MinHeight" Value="36"/>
+      <Setter Property="MinHeight" Value="32"/><Setter Property="BorderThickness" Value="0"/>
     </Style>
     <Style x:Key="Entry" TargetType="TextBox">
       <Setter Property="Background" Value="{DynamicResource EmberBackground}"/><Setter Property="Foreground" Value="{DynamicResource EmberText}"/>
       <Setter Property="CaretBrush" Value="{DynamicResource EmberText}"/><Setter Property="BorderBrush" Value="{DynamicResource EmberLine}"/>
       <Setter Property="Padding" Value="9,7"/><Setter Property="FontSize" Value="14"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+        <Border x:Name="InputFrame" CornerRadius="8" Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+          <ScrollViewer x:Name="PART_ContentHost" Focusable="False"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocusWithin" Value="True">
+            <Setter TargetName="InputFrame" Property="BorderBrush" Value="{DynamicResource EmberFocus}"/>
+          </Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource ActionButton}">
       <Setter Property="Background" Value="{DynamicResource EmberPrimary}"/>
@@ -107,10 +125,13 @@
         <Setter Property="Background" Value="{DynamicResource EmberPrimaryHover}"/>
       </Trigger></Style.Triggers>
     </Style>
+    <DataTemplate x:Key="PaperName">
+      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" MaxWidth="390"/>
+    </DataTemplate>
     <Style x:Key="Choice" TargetType="ComboBox">
       <Setter Property="Background" Value="{DynamicResource EmberSurface}"/>
-      <Setter Property="Foreground" Value="{DynamicResource EmberText}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource EmberLine}"/>
+      <Setter Property="Foreground" Value="{DynamicResource EmberMuted}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource EmberSurface}"/>
       <Setter Property="MinHeight" Value="32"/>
       <Setter Property="Padding" Value="8,3,23,3"/>
       <Setter Property="Template">
@@ -121,15 +142,15 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                 <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
-                  <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"/>
+                  <Border CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0"/>
                 </ControlTemplate></ToggleButton.Template>
               </ToggleButton>
-              <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+              <ContentPresenter ClipToBounds="True" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                 ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
                                 Margin="{TemplateBinding Padding}" IsHitTestVisible="False" VerticalAlignment="Center"/>
               <Path Data="M0,0 L4,4 8,0" Stroke="{DynamicResource EmberMuted}" StrokeThickness="1.4"
                     HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0" IsHitTestVisible="False"/>
-              <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
+              <Popup x:Name="PART_Popup" Placement="Bottom" PopupAnimation="Fade" AllowsTransparency="True" Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
                 <Border Background="{DynamicResource EmberSurface}" BorderBrush="{DynamicResource EmberLine}" BorderThickness="1"
                         MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" CornerRadius="8" Padding="3">
                   <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="{TemplateBinding MaxDropDownHeight}">
@@ -163,24 +184,19 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Padding" Value="14,6,10,6"/>
       <Setter Property="MinHeight" Value="56"/>
-      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
-        <Border x:Name="Surface" Padding="{TemplateBinding Padding}" BorderBrush="{DynamicResource EmberLine}"
+        <Border x:Name="Surface" CornerRadius="7" Padding="{TemplateBinding Padding}" BorderBrush="{DynamicResource EmberLine}"
                 BorderThickness="{TemplateBinding BorderThickness}" Background="{DynamicResource EmberSurface}">
           <Grid>
             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
-            <Border x:Name="SelectionMark" Width="3" CornerRadius="0,3,3,0" HorizontalAlignment="Left" VerticalAlignment="Stretch"
-                    Margin="-14,6,0,6" Background="{DynamicResource EmberSupport}" IsHitTestVisible="False" Visibility="Collapsed"/>
           </Grid>
         </Border>
         <ControlTemplate.Triggers>
           <Trigger Property="Tag" Value="card"><Setter TargetName="Surface" Property="CornerRadius" Value="10"/></Trigger>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource EmberHover}"/></Trigger>
           <Trigger Property="IsSelected" Value="True"><Setter TargetName="Surface" Property="Background" Value="{DynamicResource EmberSelected}"/></Trigger>
-          <MultiTrigger>
-            <MultiTrigger.Conditions><Condition Property="IsSelected" Value="True"/><Condition Property="Tag" Value="{x:Null}"/></MultiTrigger.Conditions>
-            <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible"/>
-          </MultiTrigger>
+
           <MultiTrigger>
             <MultiTrigger.Conditions><Condition Property="IsSelected" Value="True"/><Condition Property="Tag" Value="card"/></MultiTrigger.Conditions>
             <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource EmberSupport}"/>
@@ -193,35 +209,82 @@
       <Setter Property="Tag" Value="card"/><Setter Property="Padding" Value="12,10"/>
       <Setter Property="Margin" Value="0,0,6,10"/><Setter Property="BorderThickness" Value="1"/><Setter Property="MinHeight" Value="78"/>
     </Style>
+    <Style x:Key="RecordTileContainer" TargetType="ListBoxItem" BasedOn="{StaticResource CardContainer}">
+      <Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0,0,11,11"/>
+      <Setter Property="MinHeight" Value="108"/>
+      <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+        <Border x:Name="TileFrame" CornerRadius="14" BorderThickness="1"
+                BorderBrush="{DynamicResource EmberLine}" Background="{DynamicResource EmberSurface}">
+          <Grid>
+            <ContentPresenter x:Name="TileContents" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+          </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True">
+            <Setter TargetName="TileFrame" Property="Background" Value="{DynamicResource EmberHover}"/>
+            <Setter TargetName="TileFrame" Property="BorderBrush" Value="{DynamicResource EmberMuted}"/>
+          </Trigger>
+          <Trigger Property="IsSelected" Value="True">
+            <Setter TargetName="TileFrame" Property="Background" Value="{DynamicResource EmberSelected}"/>
+            <Setter TargetName="TileFrame" Property="BorderBrush" Value="{DynamicResource EmberLine}"/>
+          </Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True">
+            <Setter TargetName="TileFrame" Property="BorderBrush" Value="{DynamicResource EmberFocus}"/>
+          </Trigger>
+          <DataTrigger Binding="{Binding IsLifted}" Value="True">
+            <Setter TargetName="TileContents" Property="Opacity" Value="0"/>
+            <Setter TargetName="TileFrame" Property="Background" Value="{DynamicResource EmberSupportTint}"/>
+            <Setter TargetName="TileFrame" Property="BorderBrush" Value="{DynamicResource EmberSupport}"/>
+            <Setter TargetName="TileFrame" Property="Opacity" Value=".56"/>
+          </DataTrigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="CardToolButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+      <Setter Property="MinHeight" Value="30"/><Setter Property="Width" Value="28"/>
+      <Setter Property="Height" Value="30"/><Setter Property="Padding" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    </Style>
     <Style x:Key="TopicContainer" TargetType="ListBoxItem" BasedOn="{StaticResource CardContainer}">
       <Setter Property="Padding" Value="11,7"/><Setter Property="MinHeight" Value="44"/>
       <Setter Property="Margin" Value="0,0,10,10"/>
     </Style>
     <ItemsPanelTemplate x:Key="RecordRowsPanel"><VirtualizingStackPanel/></ItemsPanelTemplate>
-    <ItemsPanelTemplate x:Key="RecordCardsPanel"><WrapPanel ItemWidth="{Binding CardItemWidth, RelativeSource={RelativeSource AncestorType=Window}}"/></ItemsPanelTemplate>
+    <ItemsPanelTemplate x:Key="RecordCardsPanel"><local:RecordCardPanel/></ItemsPanelTemplate>
     <ItemsPanelTemplate x:Key="TopicTilesPanel"><WrapPanel ItemWidth="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}, FallbackValue=302}"/></ItemsPanelTemplate>
     <DataTemplate x:Key="DetailTemplate">
       <Grid>
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Margin="15,14,15,18">
-            <TextBlock Text="{Binding Title}" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource EmberText}"/>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" DataContextChanged="ReaderChanged">
+          <StackPanel Margin="22,8,22,28">
+            <TextBlock Text="{Binding Title}" FontSize="23" FontWeight="SemiBold" LineHeight="32" TextWrapping="Wrap" Foreground="{DynamicResource EmberText}"/>
             <TextBlock Text="{Binding Metadata}" TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0" Foreground="{DynamicResource EmberMuted}"/>
             <ItemsControl ItemsSource="{Binding Tags}" Margin="0,6,0,0">
               <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate><DataTemplate>
-                <Border CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource EmberSupportTint}" Background="{DynamicResource EmberSupportTint}" Padding="7,2" Margin="0,3,5,0">
+                <Border CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource EmberSupportTint}" Background="{DynamicResource EmberHover}" Padding="7,2" Margin="0,3,5,0">
                   <TextBlock Text="{Binding}" Foreground="{DynamicResource EmberSupport}" FontSize="11"/>
                 </Border>
               </DataTemplate></ItemsControl.ItemTemplate>
             </ItemsControl>
-            <Separator Background="{DynamicResource EmberLine}" Margin="0,11,0,9"/>
+            <ItemsControl ItemsSource="{Binding Record.LocalFiles}">
+              <ItemsControl.ItemTemplate><DataTemplate>
+                <Button Tag="{Binding}" ToolTip="{Binding}" Click="OpenFile_Click" Style="{StaticResource RailButton}"
+                        Foreground="{DynamicResource EmberSupport}" Margin="0,4,0,0">
+                  <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
+                </Button>
+              </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button Content="以此为起点  →" Style="{StaticResource QuietButton}" Click="StartRoute_Click"
+                    FontSize="12" Padding="0,2" Margin="0,5,0,7" HorizontalAlignment="Left"
+                    Foreground="{DynamicResource EmberSupport}" ToolTip="以这条资料为起点，整理疑问和关联资料"/>
             <DockPanel>
               <Button DockPanel.Dock="Right" Content="{Binding AiActionLabel}" Visibility="{Binding AiActionVisibility}"
                       Style="{StaticResource QuietButton}" Click="CaptureSummary_Click"/>
               <TextBlock Text="内容总结" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource EmberText}"/>
             </DockPanel>
-            <TextBlock Text="{Binding Summary}" Visibility="{Binding SummaryVisibility}" TextWrapping="Wrap" LineHeight="23" FontSize="14"
+            <TextBlock Text="{Binding Summary}" Visibility="{Binding SummaryVisibility}" TextWrapping="Wrap" LineHeight="25" FontSize="14"
                        Foreground="{DynamicResource EmberText}" Margin="0,5,0,0"/>
             <TextBlock Text="{Binding SummaryStatus}" Visibility="{Binding SummaryStatusVisibility}" TextWrapping="Wrap" FontSize="12"
                        Margin="0,5,0,0" Foreground="{DynamicResource EmberMuted}"/>
@@ -231,7 +294,7 @@
               <TextBlock Text="{Binding CaptureScopeLabel}" FontWeight="SemiBold" Foreground="{DynamicResource EmberText}"/>
               <Expander Visibility="{Binding CaptureTextVisibility}" Margin="0,4,0,0">
                 <Expander.Header><TextBlock Text="查看原文摘录" Foreground="{DynamicResource EmberSupport}"/></Expander.Header>
-                <TextBlock Text="{Binding Record.Capture.OriginalText}" TextWrapping="Wrap" Margin="2,5,0,0" Foreground="{DynamicResource EmberText}"/>
+                <TextBlock Text="{Binding Record.Capture.OriginalText}" TextWrapping="Wrap" FontSize="14" LineHeight="25" Margin="10,7,0,0" Foreground="{DynamicResource EmberText}"/>
               </Expander>
             </StackPanel>
             <Expander Visibility="{Binding RelatedVisibility}" Margin="0,12,0,0">
@@ -248,7 +311,7 @@
         </ScrollViewer>
         <Border Grid.Row="1" Padding="12,7" BorderBrush="{DynamicResource EmberLine}" BorderThickness="0,1,0,0" Background="{DynamicResource EmberSurface}">
           <DockPanel LastChildFill="False">
-            <Button Content="打开原文 ↗" Style="{StaticResource ActionButton}" Visibility="{Binding OriginalVisibility}" Click="Original_Click"/>
+            <Button Content="{Binding OriginalLabel}" Style="{StaticResource ActionButton}" Visibility="{Binding OriginalVisibility}" Click="Original_Click"/>
             <Button Content="补读正文" Style="{StaticResource QuietButton}" Foreground="{DynamicResource EmberSupport}"
                     Visibility="{Binding FetchTextVisibility}" Click="FetchCapturedText_Click" Margin="4,0,0,0"
                     ToolTip="读取公开网页的可读正文并补入此记录"/>
@@ -259,13 +322,13 @@
     </DataTemplate>
   </Window.Resources>
   <Grid Background="{DynamicResource EmberBackground}">
-    <Grid.RowDefinitions><RowDefinition Height="56"/><RowDefinition Height="*"/><RowDefinition Height="26"/></Grid.RowDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Height="*"/><RowDefinition Height="24"/></Grid.RowDefinitions>
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="RailColumn" Width="232"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-    <Border Grid.ColumnSpan="2" Background="{DynamicResource EmberSurface}" BorderBrush="{DynamicResource EmberLine}" BorderThickness="0,0,0,1">
-      <Grid Margin="22,0,16,0">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="440"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border Grid.ColumnSpan="2" Background="{DynamicResource EmberRail}">
+      <Grid Margin="15,0,10,0">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="408"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Border Background="#202B3B" Width="34" Height="34" CornerRadius="11" Margin="0,0,11,0">
+          <Border Background="#202B3B" Width="28" Height="28" CornerRadius="8" Margin="0,0,11,0">
             <Viewbox Width="17" Height="20"><Canvas Width="30" Height="34">
               <Path Fill="#FF9D62" Data="M18,1 L4,18 13,33 26,14 16,20 Z"/>
               <Path Fill="#FFCCA1" Data="M18,1 L4,18 14,19 Z"/>
@@ -274,13 +337,13 @@
           <TextBlock Text="雪烬" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"/>
           <TextBlock Text="TranSnow Ember" Foreground="{DynamicResource EmberMuted}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="6,1,0,0"/>
         </StackPanel>
-        <Border Grid.Column="1" VerticalAlignment="Center" CornerRadius="12" BorderThickness="1"
+        <Border Grid.Column="1" VerticalAlignment="Center" CornerRadius="8" BorderThickness="1"
                 shell:WindowChrome.IsHitTestVisibleInChrome="True" Background="{DynamicResource EmberBackground}">
           <Border.Style><Style TargetType="Border">
             <Setter Property="BorderBrush" Value="{DynamicResource EmberLine}"/>
             <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource EmberFocus}"/></Trigger></Style.Triggers>
           </Style></Border.Style>
-          <DockPanel Margin="12,0,9,0" Height="35">
+          <DockPanel Margin="12,0,9,0" Height="32">
             <TextBlock DockPanel.Dock="Left" Text="&#xE721;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center"
                        Foreground="{DynamicResource EmberMuted}" Margin="0,0,9,0"/>
             <Border x:Name="SearchShortcut" DockPanel.Dock="Right" BorderThickness="1" BorderBrush="{DynamicResource EmberLine}"
@@ -297,8 +360,7 @@
           </DockPanel>
         </Border>
         <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-          <Button x:Name="ThemeToggle" Style="{StaticResource CaptionButton}" Click="Theme_Click" Margin="0,0,8,0"
-                  Background="{DynamicResource EmberBackground}">
+          <Button x:Name="ThemeToggle" Background="Transparent" Style="{StaticResource CaptionButton}" Click="Theme_Click" Margin="0,0,8,0">
             <Path x:Name="ThemeGlyph" Width="16" Height="16" Stretch="Uniform" StrokeThickness="1.45"
                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
           </Button>
@@ -318,82 +380,110 @@
       </Grid>
     </Border>
     <Border Grid.Row="1" Background="{DynamicResource EmberRail}" BorderBrush="{DynamicResource EmberLine}" BorderThickness="0,0,1,0">
-      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="12,14">
+      <Grid Margin="10,10">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
           <TextBlock Text="工作区" Foreground="{DynamicResource EmberMuted}" FontSize="12" FontWeight="SemiBold" Margin="10,0,0,8"/>
-          <Button x:Name="LibraryNav" Style="{StaticResource RailButton}" Click="Library_Click" AutomationProperties.Name="学习记录库">
+          <Button x:Name="LibraryNav" Style="{StaticResource NavigationRailButton}" Click="Library_Click" AutomationProperties.Name="学习记录库">
             <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="LibraryCount" FontSize="12" Margin="5,0,0,0"/>
               <TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <TextBlock Text="学习记录库"/></DockPanel>
           </Button>
-          <Button x:Name="TopicNav" Style="{StaticResource RailButton}" Click="Topics_Click" AutomationProperties.Name="知识点索引">
+          <Button x:Name="TopicNav" Style="{StaticResource NavigationRailButton}" Click="Topics_Click" AutomationProperties.Name="知识点索引">
             <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="TopicCount" FontSize="12" Margin="5,0,0,0"/>
               <TextBlock Text="&#xE8EC;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <TextBlock Text="知识点索引"/></DockPanel>
           </Button>
-          <Button x:Name="PriorityNav" Style="{StaticResource RailButton}" Click="Priority_Click" AutomationProperties.Name="复习优先">
+          <Button x:Name="PriorityNav" Style="{StaticResource NavigationRailButton}" Click="Priority_Click" AutomationProperties.Name="复习优先">
             <DockPanel><TextBlock DockPanel.Dock="Right" x:Name="PriorityCount" FontSize="12" Margin="5,0,0,0"/>
               <TextBlock Text="&#xE734;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <TextBlock Text="复习优先"/></DockPanel>
           </Button>
-          <DockPanel Margin="10,7,0,2">
+        </StackPanel>
+        <DockPanel Grid.Row="1" VerticalAlignment="Top">
+          <DockPanel DockPanel.Dock="Top" Margin="10,4,0,2">
             <Button DockPanel.Dock="Right" Style="{StaticResource QuietButton}" Width="28" MinHeight="28" Padding="0"
                     Click="CreateTopic_Click" AutomationProperties.Name="新增知识点" ToolTip="新增知识点">
               <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
             </Button>
             <TextBlock Text="知识点" Foreground="{DynamicResource EmberMuted}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
           </DockPanel>
-          <StackPanel x:Name="TopicItems"/>
-          <Border Height="1" Background="{DynamicResource EmberLine}" Margin="0,12,0,9"/>
-          <TextBlock Text="收录工具" Foreground="{DynamicResource EmberMuted}" FontSize="12" FontWeight="SemiBold" Margin="10,0,0,5"/>
-          <Button x:Name="OpenCard" Style="{StaticResource RailButton}" Click="Card_Click" AutomationProperties.Name="小卡片">
+          <Button x:Name="AllTopics" DockPanel.Dock="Bottom" Style="{StaticResource NavigationRailButton}"
+                  Click="Topics_Click" Visibility="Collapsed" Margin="0,4,0,3">
+            <DockPanel>
+              <TextBlock x:Name="AllTopicCount" DockPanel.Dock="Right" FontSize="12" Margin="5,0,0,0"/>
+              <TextBlock Text="查看全部知识点" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+          </Button>
+          <ScrollViewer x:Name="TopicShortcuts" MaxHeight="204" Focusable="False"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="常用知识点">
+            <StackPanel x:Name="TopicItems"/>
+          </ScrollViewer>
+        </DockPanel>
+        <StackPanel Grid.Row="2">
+          <Border Height="1" Background="{DynamicResource EmberLine}" Margin="0,7,0,5"/>
+          <TextBlock Text="收录工具" Foreground="{DynamicResource EmberMuted}" FontSize="12" FontWeight="SemiBold" Margin="10,0,0,4"/>
+          <Button x:Name="OpenCard" Style="{StaticResource NavigationRailButton}" Click="Card_Click" AutomationProperties.Name="小卡片">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A9;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <TextBlock Text="小卡片"/></StackPanel>
           </Button>
-          <Button x:Name="OpenOrb" Style="{StaticResource RailButton}" Click="Orb_Click" AutomationProperties.Name="悬浮球">
+          <Button x:Name="OpenOrb" Style="{StaticResource NavigationRailButton}" Click="Orb_Click" AutomationProperties.Name="悬浮球">
             <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="1,0,11,0" VerticalAlignment="Center"/>
               <TextBlock Text="悬浮球"/></StackPanel>
           </Button>
-          <Button x:Name="PasteCapture" Style="{StaticResource RailButton}" Click="Paste_Click" AutomationProperties.Name="粘贴收录">
+          <Button x:Name="ZoteroCapture" Style="{StaticResource NavigationRailButton}" Click="Zotero_Click" AutomationProperties.Name="Zotero 论文">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A5;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
+              <TextBlock Text="Zotero 论文"/></StackPanel>
+          </Button>
+          <Button x:Name="PasteCapture" Style="{StaticResource NavigationRailButton}" Click="Paste_Click" AutomationProperties.Name="粘贴收录">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE77F;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <TextBlock Text="粘贴收录"/></StackPanel>
           </Button>
-          <Button x:Name="CaptureTopicSetup" Style="{StaticResource RailButton}" Click="CaptureTopicSetup_Click"
+          <Button x:Name="CaptureTopicSetup" Style="{StaticResource NavigationRailButton}" Click="CaptureTopicSetup_Click"
                   AutomationProperties.Name="指定下次知识点">
             <DockPanel><TextBlock Text="&#xE8EC;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <TextBlock Text="指定下次知识点…" TextTrimming="CharacterEllipsis"/></DockPanel>
           </Button>
-          <Button x:Name="CaptureTopicViewed" Style="{StaticResource RailButton}" Click="CaptureTopicViewed_Click"
+          <Button x:Name="CaptureTopicViewed" Style="{StaticResource NavigationRailButton}" Click="CaptureTopicViewed_Click"
                   Visibility="Collapsed" AutomationProperties.Name="下次收录到此知识点">
             <DockPanel><TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <TextBlock Text="下次收录到此知识点" TextTrimming="CharacterEllipsis"/></DockPanel>
           </Button>
-          <Button Style="{StaticResource RailButton}" Click="Settings_Click" AutomationProperties.Name="数据与设置" Margin="0,4,0,0">
+          <Button Style="{StaticResource NavigationRailButton}" Click="Settings_Click" AutomationProperties.Name="数据与设置">
             <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" Margin="0,0,9,0" VerticalAlignment="Center"/>
               <TextBlock Text="设置"/></StackPanel>
           </Button>
         </StackPanel>
-      </ScrollViewer>
+      </Grid>
     </Border>
     <Grid Grid.Row="1" Grid.Column="1">
-      <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition x:Name="PageToolbarRow" Height="58"/><RowDefinition Height="*"/></Grid.RowDefinitions>
       <Border x:Name="PageToolbar" Background="{DynamicResource EmberSurface}" BorderBrush="{DynamicResource EmberLine}" BorderThickness="0,0,0,1" Padding="25,0">
         <Grid VerticalAlignment="Center">
-          <Grid.ColumnDefinitions><ColumnDefinition x:Name="SectionTitleColumn" Width="Auto" MaxWidth="184"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <DockPanel>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition x:Name="SectionTitleColumn" Width="184"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <DockPanel x:Name="SectionTitleSlot" VerticalAlignment="Center">
+            <Button x:Name="DeleteTopicButton" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
+                    Width="26" Padding="0" Visibility="Collapsed" Click="DeleteTopic_Click"
+                    AutomationProperties.Name="删除知识点" ToolTip="删除知识点，保留资料">
+              <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
+            </Button>
             <Button x:Name="RenameTopicButton" DockPanel.Dock="Right" Style="{StaticResource QuietButton}"
                     Width="30" Padding="0" Margin="4,0,0,0" Visibility="Collapsed" Click="RenameTopic_Click"
                     AutomationProperties.Name="重命名知识点" ToolTip="重命名知识点">
               <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
             </Button>
-            <TextBlock x:Name="SectionTitle" Text="学习记录库" FontSize="21" FontWeight="Bold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SectionTitle" Text="学习记录库" FontSize="18" FontWeight="SemiBold" TextWrapping="NoWrap"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
           </DockPanel>
-          <Border Grid.Column="1" HorizontalAlignment="Left" Margin="12,0,0,0" Background="{DynamicResource EmberBackground}" CornerRadius="12" Padding="3,2" BorderThickness="1" BorderBrush="{DynamicResource EmberLine}">
+          <Border x:Name="ReadingTabs" Grid.Column="1" HorizontalAlignment="Left" Margin="12,0,0,0" Background="{DynamicResource EmberBackground}" CornerRadius="12" Padding="0" BorderThickness="0" BorderBrush="{DynamicResource EmberLine}">
             <StackPanel x:Name="ViewTabs" Orientation="Horizontal">
-              <Button x:Name="ListMode" Style="{StaticResource QuietButton}" AutomationProperties.Name="记录列表" Click="List_Click" Padding="8,2" Margin="0,0,3,0">
+              <Button x:Name="ListMode" BorderThickness="0,0,0,2" Style="{StaticResource QuietButton}" AutomationProperties.Name="记录列表" Click="List_Click" Width="90" Padding="8,2" Margin="0,0,3,0">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81E;" FontFamily="Segoe MDL2 Assets" Margin="0,0,5,0" VerticalAlignment="Center"/><TextBlock Text="记录列表"/></StackPanel>
               </Button>
-              <Button x:Name="GraphMode" Style="{StaticResource QuietButton}" AutomationProperties.Name="知识图谱" Click="Graph_Click" Padding="8,2">
+              <Button x:Name="GraphMode" BorderThickness="0,0,0,2" Style="{StaticResource QuietButton}" AutomationProperties.Name="知识图谱" Click="Graph_Click" Width="90" Padding="8,2">
                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8A4;" FontFamily="Segoe MDL2 Assets" Margin="0,0,5,0" VerticalAlignment="Center"/><TextBlock Text="知识图谱"/></StackPanel>
               </Button>
             </StackPanel>
@@ -402,34 +492,45 @@
                       AutomationProperties.Name="详情打开方式" Margin="7,0,0,0" VerticalAlignment="Center">
               <ComboBoxItem Content="页内详情"/><ComboBoxItem Content="弹窗详情"/>
           </ComboBox>
-          <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="7,0,0,0">
+          <StackPanel x:Name="LibraryActions" Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="7,0,0,0">
             <Button x:Name="TopicImportButton" Style="{StaticResource ActionButton}" Content="导入知识点 TXT…" Click="TopicImport_Click"
                     AutomationProperties.Name="导入知识点 TXT" Visibility="Collapsed" Margin="0,0,7,0"/>
             <Button Style="{StaticResource PageAction}" Click="Add_Click" AutomationProperties.Name="手动添加" ToolTip="手动添加（Ctrl+N）" Margin="0,0,7,0">
               <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBlock Text="手动添加"/></StackPanel>
             </Button>
-            <Button x:Name="QuickCapture" Style="{StaticResource PrimaryButton}" MinHeight="36" AutomationProperties.Name="快速收录" Click="Card_Click">
-              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBlock Text="快速收录"/></StackPanel>
+            <Button x:Name="QuickCapture" Style="{StaticResource PrimaryButton}" MinHeight="32" AutomationProperties.Name="快速收录" Click="QuickSource_Click">
+              <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBlock x:Name="QuickLabel" Text="快速收录"/></StackPanel>
             </Button>
           </StackPanel>
         </Grid>
       </Border>
       <Grid Grid.Row="1">
-        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition x:Name="NarrowDetailRow" Height="0"/></Grid.RowDefinitions>
+
         <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="1.75*" MinWidth="280"/><ColumnDefinition x:Name="Divider" Width="7"/>
+          <ColumnDefinition x:Name="ReadingColumn" Width="1.75*" MinWidth="280"/><ColumnDefinition x:Name="Divider" Width="7"/>
           <ColumnDefinition x:Name="DetailColumn" Width="*" MinWidth="275"/>
         </Grid.ColumnDefinitions>
         <DockPanel x:Name="CollectionPane" Margin="21,12,21,24">
-          <ContentControl x:Name="RouteHost" DockPanel.Dock="Top" Margin="0,0,0,7"/>
+          <ContentControl x:Name="RouteHost" DockPanel.Dock="Top" HorizontalContentAlignment="Stretch"/>
+          <DockPanel x:Name="LibraryArea">
+          <Border x:Name="RecordsHeading" DockPanel.Dock="Top" BorderBrush="{DynamicResource EmberLine}" Margin="0,0,0,9">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="RecordsLabel" FontSize="16" FontWeight="SemiBold"/>
+              <Button x:Name="QuestionResults" Visibility="Collapsed" Margin="10,0,0,0" MinHeight="24"
+                      Style="{StaticResource QuietButton}" Foreground="{DynamicResource EmberSupport}"
+                      Padding="6,0" FontSize="12" Click="QuestionResults_Click" Content="查看匹配疑问 →"/>
+              <TextBlock x:Name="RecordsTotal" Margin="10,3,0,0" FontSize="12" Foreground="{DynamicResource EmberMuted}"/>
+            </StackPanel>
+          </Border>
           <Grid DockPanel.Dock="Top" Margin="0,0,0,9">
             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="7,0,0,0">
               <ComboBox x:Name="RecordSort" Style="{StaticResource Choice}" SelectionChanged="Projection_Changed"
                         SelectedIndex="0" AutomationProperties.Name="排序" Margin="0,0,6,0">
-                <ComboBoxItem Content="最近添加"/><ComboBoxItem Content="最早添加"/><ComboBoxItem Content="标题顺序"/>
+                <ComboBoxItem Content="自定顺序"/><ComboBoxItem Content="最近添加"/>
+                <ComboBoxItem Content="最早添加"/><ComboBoxItem Content="标题顺序"/>
               </ComboBox>
-              <Border BorderThickness="1" BorderBrush="{DynamicResource EmberLine}" CornerRadius="9" Background="{DynamicResource EmberBackground}">
+              <Border BorderThickness="0" CornerRadius="7" Background="Transparent">
                 <StackPanel Orientation="Horizontal">
                   <Button x:Name="RowsMode" Content="&#xE8FD;" FontFamily="Segoe MDL2 Assets" AutomationProperties.Name="紧凑列表" ToolTip="紧凑列表"
                           Style="{StaticResource QuietButton}" Click="Rows_Click" Width="30" MinHeight="30" Padding="0"/>
@@ -446,7 +547,6 @@
               <Button Content="笔记" Tag="note" Style="{StaticResource FilterChip}" Click="Kind_Click"/>
             </WrapPanel>
           </Grid>
-          <TextBlock x:Name="CollectionCount" DockPanel.Dock="Top" Foreground="{DynamicResource EmberMuted}" FontSize="12" Margin="2,0,0,5"/>
           <Border x:Name="RecordsFrame" Background="{DynamicResource EmberSurface}" BorderBrush="{DynamicResource EmberLine}" BorderThickness="1"
                   CornerRadius="11" ClipToBounds="True" VerticalAlignment="Top" SizeChanged="RecordsFrame_SizeChanged">
             <DockPanel>
@@ -459,22 +559,22 @@
               </Border>
               <Grid>
               <ListBox x:Name="RecordsList" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource EmberText}"
-                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.ScrollUnit="Pixel"
                        VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                        SelectionChanged="Records_Selected" PreviewMouseLeftButtonUp="Records_Clicked" KeyDown="Records_KeyDown"
                        ItemsPanel="{StaticResource RecordRowsPanel}" ItemContainerStyle="{StaticResource RecordContainer}"
                        AutomationProperties.Name="学习记录">
-                <ListBox.ItemTemplate>
-                  <DataTemplate>
+                <ListBox.Resources>
+                  <DataTemplate x:Key="RecordRowsTemplate">
                     <Grid>
-                      <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="32"/></Grid.ColumnDefinitions>
-                      <Border Width="34" Height="34" CornerRadius="10" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{Binding Tile}">
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="32"/></Grid.ColumnDefinitions>
+                      <Border Width="30" Height="30" CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{Binding Tile}">
                         <TextBlock Text="{Binding Mark}" Foreground="{Binding Ink}" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12"/>
                       </Border>
                       <StackPanel Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="SemiBold"/>
                         <TextBlock x:Name="Context" Text="{Binding RowContext}" Visibility="{Binding ContextVisibility}" TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource EmberSupport}" Margin="0,2,0,0" FontSize="12"/>
+                                   Foreground="{DynamicResource EmberMuted}" Margin="0,2,0,0" FontSize="12"/>
                         <TextBlock x:Name="CompactMetadata" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource EmberMuted}" Margin="0,2,0,0" FontSize="12"/>
                       </StackPanel>
                       <Grid x:Name="DetailedMetadata" Grid.Column="2" Width="255" VerticalAlignment="Center" Visibility="Collapsed"
@@ -492,14 +592,64 @@
                         <Setter TargetName="CompactMetadata" Property="Visibility" Value="Collapsed"/>
                         <Setter TargetName="DetailedMetadata" Property="Visibility" Value="Visible"/>
                       </DataTrigger>
-                      <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="cards">
-                        <Setter TargetName="Context" Property="Text" Value="{Binding CardContext}"/>
-                        <Setter TargetName="Context" Property="Visibility" Value="{Binding CardContextVisibility}"/>
-                        <Setter TargetName="Context" Property="Foreground" Value="{DynamicResource EmberMuted}"/>
+                    </DataTemplate.Triggers>
+                  </DataTemplate>
+                  <DataTemplate x:Key="RecordCardsTemplate">
+                    <Grid>
+                      <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="36"/></Grid.RowDefinitions>
+                      <Grid x:Name="CardBody" Background="Transparent" Cursor="Hand" ToolTip="{Binding Title}">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="56"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Border Width="30" Height="30" CornerRadius="8" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                Margin="12,12,0,0" Background="{Binding Tile}">
+                          <TextBlock Text="{Binding Mark}" Foreground="{Binding Ink}" HorizontalAlignment="Center"
+                                     VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="0,11,12,7" VerticalAlignment="Top">
+                          <TextBlock Text="{Binding Title}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                     LineHeight="19" LineStackingStrategy="BlockLineHeight" MaxHeight="38" FontSize="14" FontWeight="SemiBold"/>
+                          <TextBlock x:Name="CardContextText" Text="{Binding CardContext}" Visibility="{Binding CardContextVisibility}"
+                                     TextTrimming="CharacterEllipsis" Foreground="{DynamicResource EmberMuted}" Margin="0,3,0,0" FontSize="12"/>
+                        </StackPanel>
+                      </Grid>
+                      <Grid x:Name="CardFooter" Grid.Row="1">
+                        <Border Background="{DynamicResource EmberBackground}" Opacity=".3" CornerRadius="0,0,13,13" IsHitTestVisible="False"/>
+                        <Border BorderBrush="{DynamicResource EmberLine}" BorderThickness="0,1,0,0">
+                          <Grid Margin="12,1,5,0" TextElement.Foreground="{DynamicResource EmberMuted}" TextElement.FontSize="12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Provenance}" ToolTip="{Binding Provenance}" TextTrimming="CharacterEllipsis"
+                                       HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding ShortDate}" Margin="7,0,4,0" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                              <Button Content="{Binding Star}" Tag="{Binding}" ToolTip="{Binding StarLabel}" AutomationProperties.Name="{Binding StarLabel}"
+                                      FontSize="17" Click="PriorityFlag_Click" Foreground="{Binding StarInk}" Style="{StaticResource CardToolButton}"/>
+                              <StackPanel x:Name="CardMoveButtons" Orientation="Horizontal" Visibility="{Binding ShowReorderControls}">
+                                <Button Content="&#xE70E;" FontFamily="Segoe MDL2 Assets" FontSize="11" Style="{StaticResource CardToolButton}"
+                                        Click="MoveRecordEarlier_Click" IsEnabled="{Binding CanMoveEarlier}" ToolTip="前移" AutomationProperties.Name="前移"/>
+                                <Button Content="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="11" Style="{StaticResource CardToolButton}"
+                                        Click="MoveRecordLater_Click" IsEnabled="{Binding CanMoveLater}" ToolTip="后移" AutomationProperties.Name="后移"/>
+                              </StackPanel>
+                              <Border x:Name="CardDragHandle" Width="28" Height="30" CornerRadius="8" Background="Transparent"
+                                      Cursor="SizeAll" ToolTip="拖动调整顺序" AutomationProperties.Name="拖动调整顺序">
+                                <Path Data="M0,0H2V2H0Z M5,0H7V2H5Z M0,4H2V6H0Z M5,4H7V6H5Z M0,8H2V10H0Z M5,8H7V10H5Z"
+                                      Fill="{DynamicResource EmberMuted}" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                              </Border>
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </Grid>
+                    </Grid>
+                    <DataTemplate.Triggers>
+                      <DataTrigger Binding="{Binding ContextVisibility}" Value="Visible">
+                        <Setter TargetName="CardContextText" Property="Foreground" Value="{DynamicResource EmberSupport}"/>
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding DragEnabled}" Value="False">
+                        <Setter TargetName="CardDragHandle" Property="Cursor" Value="Arrow"/>
+                        <Setter TargetName="CardDragHandle" Property="Opacity" Value=".4"/>
+                        <Setter TargetName="CardDragHandle" Property="ToolTip" Value="暂无可调整顺序的资料"/>
                       </DataTrigger>
                     </DataTemplate.Triggers>
                   </DataTemplate>
-                </ListBox.ItemTemplate>
+                </ListBox.Resources>
               </ListBox>
                 <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20,22" Visibility="Collapsed">
                   <TextBlock Text="&#xE8F1;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="{DynamicResource EmberSupport}" HorizontalAlignment="Center"/>
@@ -511,6 +661,7 @@
               </Grid>
             </DockPanel>
           </Border>
+          </DockPanel>
         </DockPanel>
         <Border x:Name="GraphPane" Background="{DynamicResource EmberSurface}" BorderBrush="{DynamicResource EmberLine}" BorderThickness="1"
                 CornerRadius="11" ClipToBounds="True" Visibility="Collapsed" Margin="13,10,13,11"/>
@@ -560,14 +711,16 @@
         <Border x:Name="DetailBorder" Grid.Column="2" Background="{DynamicResource EmberSurface}" BorderBrush="{DynamicResource EmberLine}"
                 ClipToBounds="True" BorderThickness="0">
           <DockPanel>
-            <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource EmberLine}" BorderThickness="0,0,0,1" Padding="13,5">
+            <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource EmberLine}" BorderThickness="0" Padding="18,6">
               <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                   <Button Content="&#xE8A7;" FontFamily="Segoe MDL2 Assets" AutomationProperties.Name="弹窗查看" ToolTip="弹窗查看"
                           Style="{StaticResource QuietButton}" MinHeight="28" Width="28" Padding="0" Click="Popup_Click"/>
-                  <Button Content="&#xE711;" FontFamily="Segoe MDL2 Assets" AutomationProperties.Name="关闭详情" ToolTip="关闭详情"
+                  <Button x:Name="CloseReader" Content="&#xE711;" FontFamily="Segoe MDL2 Assets" AutomationProperties.Name="关闭详情" ToolTip="关闭详情"
                           Style="{StaticResource QuietButton}" MinHeight="28" Width="28" Padding="0" Click="CloseDetail_Click" Margin="4,0,0,0"/>
                 </StackPanel>
+                <Button x:Name="ReaderBack" Content="←  返回" Visibility="Collapsed" DockPanel.Dock="Left" Padding="4,2"
+                        Style="{StaticResource QuietButton}" Click="CloseDetail_Click" Margin="0,0,10,0" ToolTip="返回（Esc）"/>
                 <TextBlock Text="资料详情" FontWeight="SemiBold" Foreground="{DynamicResource EmberMuted}" VerticalAlignment="Center"/>
               </DockPanel>
             </Border>
@@ -580,7 +733,7 @@
         </Border>
       </Grid>
     </Grid>
-    <Border Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource EmberSurface}" BorderBrush="{DynamicResource EmberLine}" BorderThickness="0,1,0,0" Padding="15,0">
+    <Border Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource EmberRail}" Padding="15,0">
       <DockPanel VerticalAlignment="Center">
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
           <Ellipse Width="6" Height="6" Fill="{DynamicResource EmberSuccess}"/>

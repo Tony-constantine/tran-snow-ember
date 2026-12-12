@@ -258,6 +258,8 @@ public sealed partial class LibraryStore
         var record = new StudyRecord { Title = source.Title.Trim(), Kind = source.Kind, Url = source.Url, Source = source.Source,
             Tags = [.. tags] };
         EmberSqlite.WriteRecord(connection, transaction, record);
+        if (source.DocumentIdentity.StartsWith("local:", StringComparison.Ordinal) && LocalDocuments.Supported(source.DocumentIdentity[6..]))
+            StoreFiles(connection,transaction,record.Id,[source.DocumentIdentity[6..]]);
         WriteCapture(connection, transaction, record.Id, source, key, digest);
         return record.Id;
     }

@@ -21,7 +21,8 @@
                   Content="&#xE921;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource CompactButton}"
                   AutomationProperties.Name="收起为悬浮球" ToolTip="收起为悬浮球 (Esc)" Width="32" Padding="0"/>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Stretch" Background="Transparent"
-                      MouseLeftButtonDown="MoveCard">
+                      x:Name="CardGrip" Cursor="SizeAll" MouseLeftButtonDown="MoveCard" MouseMove="FollowPointer"
+                      MouseLeftButtonUp="MoveEnded" LostMouseCapture="MoveInterrupted">
             <Border Background="#202B3B" Width="27" Height="27" CornerRadius="8" Margin="0,0,8,0">
               <Path Data="{StaticResource CompactEmber}" Width="11" Height="15" Stretch="Uniform" Fill="#FF9D62"/>
             </Border>

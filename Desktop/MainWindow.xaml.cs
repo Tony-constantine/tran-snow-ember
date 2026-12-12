@@ -22,14 +22,15 @@ public partial class MainWindow : Window
     private static readonly Geometry SunIcon = Geometry.Parse("M11.2,8 A3.2,3.2 0 1 1 4.8,8 A3.2,3.2 0 1 1 11.2,8 M8,1.2v1.6 M8,13.2v1.6 M1.2,8h1.6 M13.2,8h1.6 M3.2,3.2l1.1,1.1 M11.7,11.7l1.1,1.1 M12.8,3.2l-1.1,1.1 M4.3,11.7l-1.1,1.1");
     private static readonly Geometry MaximizeIcon = Geometry.Parse("M2.5,2.5 H13.5 V13.5 H2.5 Z");
     private static readonly Geometry RestoreIcon = Geometry.Parse("M5.5,5.5 V2.5 H13.5 V10.5 H10.5 M2.5,5.5 H10.5 V13.5 H2.5 Z");
-    public static readonly DependencyProperty CardItemWidthProperty = DependencyProperty.Register(
-        nameof(CardItemWidth), typeof(double), typeof(MainWindow), new PropertyMetadata(300d));
+    public static readonly DependencyProperty NavigationRowHeightProperty = DependencyProperty.Register(
+        nameof(NavigationRowHeight), typeof(double), typeof(MainWindow), new PropertyMetadata(32d));
 
-    public double CardItemWidth
+    public double NavigationRowHeight
     {
-        get => (double)GetValue(CardItemWidthProperty);
-        private set => SetValue(CardItemWidthProperty, value);
+        get => (double)GetValue(NavigationRowHeightProperty);
+        private set => SetValue(NavigationRowHeightProperty, value);
     }
+
     private readonly LibraryStore store;
     private readonly KnowledgeGraphView graph;
     private readonly StudyRouteView studyRoute;
@@ -46,9 +47,12 @@ public partial class MainWindow : Window
     private bool ready;
     private bool cards;
     private bool detailClosed;
+    private bool narrowReader;
+    private bool NarrowReading => ActualWidth is > 0 and <= 920;
     private GridLength detailWidth = new(1, GridUnitType.Star);
     private TopicRow[] topicRows = [];
     private string? topic;
+    private string? lastVisibleShortcut;
     private string? kind;
     private string? activeCaptureTopic;
     private bool pendingCaptureOverride;
@@ -57,6 +61,7 @@ public partial class MainWindow : Window
     private RecordRow? selected;
 
     public event Action? CardRequested;
+    public event Action? ZoteroRequested;
     public event Action? PasteRequested;
     public event Action? OrbRequested;
     public event Action? WorkspaceSettingsRequested;
@@ -83,12 +88,30 @@ public partial class MainWindow : Window
         this.store = store;
         WorkspaceTheme.SetDark(store.GetSetting("theme") == "dark");
         InitializeComponent();
+        RecordsList.PreviewMouseWheel += QuietMotion.Wheel;
+        DetailBody.PreviewMouseWheel += QuietMotion.Wheel;
+        AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, e) =>
+        {
+            if (e.OriginalSource is Button button && button.IsVisible) QuietMotion.Press(button);
+        }), true);
+        ConfigureCardOrdering();
         graph = new KnowledgeGraphView();
         GraphPane.Child = graph;
         graph.RecordSelected += GraphSelected;
         studyRoute = new StudyRouteView(this, store);
         RouteHost.Content = studyRoute;
         studyRoute.MaterialSelected += RouteSelected;
+        studyRoute.FocusChanged += focused =>
+        {
+            LibraryArea.Visibility = focused ? Visibility.Collapsed : Visibility.Visible;
+            if (!focused) QuietMotion.Enter(LibraryArea);
+            ApplyDetailLayout();
+        };
+        CollectionPane.SizeChanged += (_, _) =>
+        {
+            studyRoute.Fit(CollectionPane.ActualWidth, CollectionPane.ActualHeight);
+            RecordsHeading.Visibility = CollectionPane.ActualHeight < 300 ? Visibility.Collapsed : Visibility.Visible;
+        };
         buttonStyle = (Style)FindResource("ActionButton");
         entryStyle = (Style)FindResource("Entry");
         searchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(125) };
@@ -101,13 +124,12 @@ public partial class MainWindow : Window
         store.Records.CollectionChanged += RecordsChanged;
         store.TopicChanged += OnTopicChanged;
         WorkspaceTheme.Changed += ThemeChanged;
-        SizeChanged += (_, _) =>
+        SizeChanged += (_, e) =>
         {
-            RailColumn.Width = new GridLength(ActualWidth <= 1100 ? 196 : 232);
-            SectionTitleColumn.MaxWidth = ActualWidth <= 980 ? 111 : 184;
-            double workInset = ActualWidth <= 1100 ? 25 : Math.Min(58, ActualWidth * .04);
-            PageToolbar.Padding = new Thickness(workInset, 0, workInset, 0);
+            if (e.HeightChanged) NavigationRowHeight = e.NewSize.Height <= 620 ? 27 : 32;
+            ApplyToolbarLayout();
             ApplyDetailLayout();
+            if (e.HeightChanged && e.NewSize.Height < e.PreviousSize.Height) BringTopicShortcutIntoView();
         };
         StateChanged += (_, _) => UpdateResizeWindowControl();
         Closed += (_, _) =>
@@ -118,14 +140,28 @@ public partial class MainWindow : Window
             store.Records.CollectionChanged -= RecordsChanged;
             store.TopicChanged -= OnTopicChanged;
         };
+        cards = store.GetSetting("record_layout") == "cards";
+        ApplyRecordLayout();
         ready = true;
         ReadLibraryIndex();
         UpdateResizeWindowControl();
         ThemeChanged();
     }
 
-    public sealed class RecordRow
+    public sealed class RecordRow : System.ComponentModel.INotifyPropertyChanged
     {
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+        public bool IsLifted
+        {
+            get;
+            internal set
+            {
+                if (field == value) return;
+                field = value;
+                PropertyChanged?.Invoke(this, new(nameof(IsLifted)));
+            }
+        }
+
         public RecordRow(StudyRecord record, IReadOnlyList<StudyRecord> relatedPapers)
         {
             Record = record;
@@ -134,6 +170,10 @@ public partial class MainWindow : Window
 
         public StudyRecord Record { get; }
         public IReadOnlyList<StudyRecord> RelatedPapers { get; }
+        public bool CanMoveEarlier { get; internal set; }
+        public bool CanMoveLater { get; internal set; }
+        public bool DragEnabled => CanMoveEarlier || CanMoveLater;
+        public Visibility ShowReorderControls { get; internal set; }
         public Visibility RelatedVisibility => RelatedPapers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         public string Title => Record.Title;
         public override string ToString() => Title;
@@ -151,7 +191,7 @@ public partial class MainWindow : Window
             Record.SummaryState is CaptureSummaryState.None or CaptureSummaryState.Failed
             ? Visibility.Visible : Visibility.Collapsed;
         public string AiActionLabel => Record.SummaryState == CaptureSummaryState.Failed ? "重试" : "生成总结";
-        public string CaptureScopeLabel => Record.Capture?.Scope switch
+        public string CaptureScopeLabel => Record.Capture?.Scope == CaptureScope.LinkOnly && Record.Url.Length == 0 ? (Record.Kind == "paper" ? "已收录论文信息" : "本地文件关联") : Record.Capture?.Scope switch
         {
             CaptureScope.Selection => "收录选段",
             CaptureScope.AccessibleText => "收录可读文本",
@@ -173,28 +213,34 @@ public partial class MainWindow : Window
         public string ShortDate => Record.Created.ToLocalTime().ToString("yyyy-MM-dd");
         public string Subtitle => $"{Provenance}  ·  {ShortDate}";
         public string RowContext => string.Join(" · ", Record.Tags.Take(2));
-        public string CardContext => string.IsNullOrWhiteSpace(RowContext) ? Record.ContentSummary : RowContext;
+        public string CardContext => Record.Tags.Count > 0 ? RowContext :
+            string.IsNullOrWhiteSpace(Record.ContentSummary) ? Record.Capture?.OriginalText ?? "" : Record.ContentSummary;
         public Visibility ContextVisibility => Record.Tags.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         public Visibility CardContextVisibility => string.IsNullOrWhiteSpace(CardContext) ? Visibility.Collapsed : Visibility.Visible;
         public string Mark => Record.Kind switch
         {
             "paper" => "论", "ai" => "AI", "note" => "记",
-            _ when Record.Source.Contains("知乎") => "知",
+            _ when Record.Source.Contains("知乎") || Record.Url.Contains("zhihu.com", StringComparison.OrdinalIgnoreCase) => "知",
+            _ when Record.Url.Contains("mp.weixin.qq.com", StringComparison.OrdinalIgnoreCase) => "微",
+            _ when Record.Url.Contains("github.com", StringComparison.OrdinalIgnoreCase) => "GH",
+            _ when Record.Url.Contains("juejin.cn", StringComparison.OrdinalIgnoreCase) => "掘",
             _ when Record.Source.Contains("CSDN", StringComparison.OrdinalIgnoreCase) => "C",
             _ => "↗"
         };
         public Brush Tile => WorkspaceTheme.Brush(Record.Kind switch
         {
-            "paper" => "EmberPaperTint", "ai" => "EmberSuccessTint", _ => "EmberSupportTint"
+            "paper" => "EmberPaperTint", "ai" => "EmberSuccessTint", _ when Mark == "微" => "EmberSuccessTint", _ => "EmberSupportTint"
         });
         public Brush Ink => WorkspaceTheme.Brush(Record.Kind switch
         {
-            "paper" => "EmberPaper", "ai" => "EmberSuccess", _ => "EmberSupport"
+            "paper" => "EmberPaper", "ai" => "EmberSuccess", _ when Mark == "微" => "EmberSuccess", _ => "EmberSupport"
         });
         public string Star => Record.ReviewFirst ? "★" : "☆";
         public Brush StarInk => WorkspaceTheme.Brush(Record.ReviewFirst ? "EmberWarning" : "EmberMuted");
         public string StarLabel => Record.ReviewFirst ? "取消复习优先" : "设为复习优先";
-        public Visibility OriginalVisibility => IsWebUrl(Record.Url) ? Visibility.Visible : Visibility.Collapsed;
+        public string OriginalLabel => LocalDocuments.Supported(OriginalAddress) ? "打开文件 ↗" : "打开原文 ↗";
+        public string? OriginalAddress => IsWebUrl(Record.Url) ? Record.Url : ZoteroReader.OpenLink(Record.Capture?.DocumentIdentity) ?? Record.LocalFiles.FirstOrDefault(LocalDocuments.Supported);
+        public Visibility OriginalVisibility => OriginalAddress != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public sealed record TopicRow(string Name, int Count, int SourceCount)
@@ -239,14 +285,36 @@ public partial class MainWindow : Window
             .ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
         TopicCount.Text = topicRows.Length.ToString(CultureInfo.CurrentCulture);
-        RedrawTopics();
-        foreach (Button button in TopicItems.Children)
-            Highlight(button, string.Equals((string)button.Tag, topic, StringComparison.OrdinalIgnoreCase));
+        AllTopicCount.Text = TopicCount.Text;
+        AutomationProperties.SetName(AllTopics, $"查看全部 {topicRows.Length} 个知识点");
+    }
+
+    private void ApplyToolbarLayout()
+    {
+        var windowWidth = ActualWidth > 0 ? ActualWidth : Width;
+        var railWidth = windowWidth <= 1100 ? 196 : 220;
+        var inset = windowWidth <= 1100 ? 18 : 24;
+        var narrow = windowWidth <= 1020 && !topicIndex;
+        CollectionPane.Margin = new Thickness(inset, ActualHeight < 650 ? 6 : 16, inset, 8);
+        RailColumn.Width = new GridLength(railWidth);
+        SectionTitleColumn.Width = new GridLength(Math.Clamp((windowWidth - railWidth - inset * 2) * .2, 146, 216));
+        PageToolbar.Padding = new Thickness(inset, 0, inset, 0);
+        PageToolbarRow.Height = new GridLength(narrow ? 88 : 58);
+        Grid.SetColumnSpan(SectionTitleSlot, narrow ? 3 : 1);
+        Grid.SetColumn(ReadingTabs, narrow ? 3 : 1);
+        ReadingTabs.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        Grid.SetRow(PopupMode, narrow ? 1 : 0);
+        Grid.SetColumn(PopupMode, narrow ? 0 : 2);
+        PopupMode.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        PopupMode.Margin = narrow ? new Thickness(0, 4, 0, 0) : new Thickness(7, 0, 0, 0);
+        Grid.SetRow(LibraryActions, narrow ? 1 : 0);
+        LibraryActions.Margin = new Thickness(7, narrow ? 4 : 0, 0, 0);
     }
 
     private void Refresh(string? desiredId = null)
     {
         if (!ready || updating) return;
+        CancelCardDrag();
         updating = true;
         try
         {
@@ -262,7 +330,8 @@ public partial class MainWindow : Window
             ((FrameworkElement)ViewTabs.Parent).Visibility = topicIndex ? Visibility.Collapsed : Visibility.Visible;
             PopupMode.Visibility = topicIndex ? Visibility.Collapsed : Visibility.Visible;
             TopicImportButton.Visibility = topicIndex ? Visibility.Visible : Visibility.Collapsed;
-            RenameTopicButton.Visibility = topic is null ? Visibility.Collapsed : Visibility.Visible;
+            ApplyToolbarLayout();
+            DeleteTopicButton.Visibility = RenameTopicButton.Visibility = topic is null ? Visibility.Collapsed : Visibility.Visible;
             UpdateCaptureTopicControls();
             SectionTitle.Text = topic ?? (topicIndex ? "知识点索引" : priorityOnly ? "复习优先" : "学习记录库");
             SectionTitle.ToolTip = SectionTitle.Text;
@@ -276,6 +345,7 @@ public partial class MainWindow : Window
             Highlight(GraphMode, graphVisible, "EmberSurface");
             Highlight(RowsMode, !cards);
             Highlight(CardsMode, cards);
+            RedrawTopics();
             foreach (Button button in TopicItems.Children) Highlight(button, string.Equals((string)button.Tag, topic, StringComparison.OrdinalIgnoreCase));
             ApplyDetailLayout();
 
@@ -293,25 +363,22 @@ public partial class MainWindow : Window
                 return;
             }
 
+            QuickLabel.Text = kind=="note" ? "收录文件" : "快速收录";
+            System.Windows.Automation.AutomationProperties.SetName(QuickCapture,QuickLabel.Text);
             foreach (var button in KindFilter.Children.OfType<Button>()) Highlight(button, string.Equals(kind, button.Tag as string, StringComparison.Ordinal));
+            var questionMatches = studyRoute.SearchQuestions(words);
             var records = store.Records.Where(record =>
                 (!priorityOnly || record.ReviewFirst) &&
                 (topic == null || record.Tags.Contains(topic, StringComparer.OrdinalIgnoreCase)) &&
                 (kind == null || record.Kind == kind) &&
-                words.All(word => Contains(record.Title, word) || Contains(record.ContentSummary, word)
+                (questionMatches.Contains(record.Id) || words.All(word => Contains(record.Title, word) || Contains(record.ContentSummary, word)
                     || Contains(record.Source, word) || Contains(record.Url, word)
                     || Contains(record.Capture?.OriginalText ?? "", word)
-                    || record.Tags.Any(tag => Contains(tag, word))));
+                    || record.LocalFiles.Any(file => Contains(file, word))
+                    || record.Tags.Any(tag => Contains(tag, word)))));
 
-            var prioritized = records.OrderByDescending(record => record.ReviewFirst);
-            var ordered = RecordSort.SelectedIndex switch
-            {
-                1 => prioritized.ThenBy(record => record.Created),
-                2 => prioritized.ThenBy(record => record.Title, StringComparer.CurrentCultureIgnoreCase),
-                _ => prioritized.ThenByDescending(record => record.Created)
-            };
-            var matches = ordered.ThenBy(record => record.Id, StringComparer.Ordinal).ToArray();
-            var rows = matches.Select(NewRow).ToArray();
+            var matches = SortRecords(records).ToArray();
+            var rows = CreateMoveableRows(matches);
             RecordsList.ItemsSource = rows;
             RecordsList.SelectedItem = rows.FirstOrDefault(row => row.Record.Id == preserve) ?? rows.FirstOrDefault();
             SetDetail(RecordsList.SelectedItem as RecordRow);
@@ -325,10 +392,14 @@ public partial class MainWindow : Window
                     SetDetail(NewRow(active));
                 followGraphPaper = false;
             }
-            CollectionCount.Text = filtered ? $"{rows.Length} 条匹配记录" : "";
-            CollectionCount.Visibility = filtered ? Visibility.Visible : Visibility.Collapsed;
-            EmptyState.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (rows.Length == 0) SetEmptyMessage(filtered);
+            RecordsLabel.Text = priorityOnly ? "优先复习" : words.Length > 0 ? "搜索结果" : "学习资料";
+            RecordsTotal.Text = $"{rows.Count} 条记录";
+            QuestionResults.Visibility = questionMatches.Count>0 && matches.Any(r=>questionMatches.Contains(r.Id)) ?
+                Visibility.Visible : Visibility.Collapsed;
+            RecordsHeading.BorderThickness = new Thickness(0, RouteHost.Visibility == Visibility.Visible ? 1 : 0, 0, 0);
+            RecordsHeading.Padding = new Thickness(0, RouteHost.Visibility == Visibility.Visible ? 9 : 0, 0, 0);
+            EmptyState.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (rows.Count == 0) SetEmptyMessage(filtered);
             UpdateRecordPresentation();
         }
         finally
@@ -339,9 +410,19 @@ public partial class MainWindow : Window
 
     private void RedrawTopics()
     {
-        var tags = topicRows.Take(6).Select(entry => entry.Name).ToArray();
-        if (TopicItems.Children.OfType<Button>().Select(button => (string)button.Tag).SequenceEqual(tags)) return;
+        const int shortcutLimit = 6;
+        AllTopics.Visibility = topicRows.Length > shortcutLimit ? Visibility.Visible : Visibility.Collapsed;
+        var tags = topicRows.Take(shortcutLimit).Select(entry => entry.Name).ToArray();
+        if (tags.Length == shortcutLimit && topic != null && !tags.Contains(topic, StringComparer.OrdinalIgnoreCase) &&
+            topicRows.FirstOrDefault(entry => string.Equals(entry.Name, topic, StringComparison.OrdinalIgnoreCase)) is { } current)
+            tags[^1] = current.Name;
+        if (TopicItems.Children.OfType<Button>().Select(button => (string)button.Tag).SequenceEqual(tags))
+        {
+            if (lastVisibleShortcut != topic) BringTopicShortcutIntoView();
+            return;
+        }
 
+        var focusedName = TopicItems.Children.OfType<Button>().FirstOrDefault(button => button.IsKeyboardFocusWithin)?.Tag as string;
         TopicItems.Children.Clear();
         foreach (var name in tags)
         {
@@ -351,11 +432,26 @@ public partial class MainWindow : Window
             var labelWithDot = new DockPanel();
             labelWithDot.Children.Add(dot);
             labelWithDot.Children.Add(label);
-            var button = new Button { Content = labelWithDot, Tag = name, Style = (Style)FindResource("RailButton"), ToolTip = name, MinHeight = 32 };
+            var button = new Button { Content = labelWithDot, Tag = name, Style = (Style)FindResource("NavigationRailButton"), ToolTip = name };
             AutomationProperties.SetName(button, name);
             button.Click += (_, _) => Navigate(name, false, false);
             TopicItems.Children.Add(button);
+            if (string.Equals(name, focusedName, StringComparison.OrdinalIgnoreCase)) button.Focus();
         }
+        BringTopicShortcutIntoView();
+    }
+
+    private void BringTopicShortcutIntoView()
+    {
+        lastVisibleShortcut = topic;
+        var current = TopicItems.Children.OfType<Button>()
+            .FirstOrDefault(button => string.Equals(button.Tag as string, topic, StringComparison.OrdinalIgnoreCase));
+        if (current is null) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (current.IsLoaded && string.Equals(current.Tag as string, topic, StringComparison.OrdinalIgnoreCase))
+                current.BringIntoView();
+        }, DispatcherPriority.Loaded);
     }
 
     private static void Highlight(Button button, bool active, string activeBackground = "EmberSelected")
@@ -363,19 +459,36 @@ public partial class MainWindow : Window
         if (active)
         {
             button.SetResourceReference(BackgroundProperty, activeBackground);
-            button.SetResourceReference(ForegroundProperty, "EmberSupport");
+            button.SetResourceReference(ForegroundProperty, "EmberText");
         }
         else
         {
             button.ClearValue(BackgroundProperty);
             button.ClearValue(ForegroundProperty);
         }
+        if (activeBackground == "EmberSurface")
+        {
+            if (active) button.SetResourceReference(BorderBrushProperty, "EmberText");
+            else button.ClearValue(BorderBrushProperty);
+        }
         button.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+    }
+
+    private void ReaderChanged(object sender, DependencyPropertyChangedEventArgs args)
+    {
+        if (args.NewValue is RecordRow row && (args.OldValue as RecordRow)?.Record.Id != row.Record.Id)
+            QuietMotion.Reset((ScrollViewer)sender);
     }
 
     private void SetDetail(RecordRow? row)
     {
+        if (row != null && selected?.Record.Id != row.Record.Id)
+        {
+            QuietMotion.Enter(DetailBody);
+            if (readerContent != null) QuietMotion.Enter(readerContent);
+        }
         selected = row;
+        studyRoute.MarkReading(row?.Record.Id);
         DetailBody.Content = row;
         DetailBody.Visibility = row == null ? Visibility.Collapsed : Visibility.Visible;
         EmptyDetail.Visibility = row == null ? Visibility.Visible : Visibility.Collapsed;
@@ -386,6 +499,8 @@ public partial class MainWindow : Window
     private void Navigate(string? nextTopic, bool priority, bool index)
     {
         updating = true;
+        QuietMotion.Enter(index ? TopicIndex : CollectionPane);
+        narrowReader = false;
         topic = nextTopic;
         priorityOnly = priority;
         topicIndex = index;
@@ -407,6 +522,7 @@ public partial class MainWindow : Window
         Refresh(record.Id);
         if (RecordsList.SelectedItem != null) RecordsList.ScrollIntoView(RecordsList.SelectedItem);
         if (PopupPreferred) ShowPopup();
+        else ReopenDetail();
     }
 
     private void RecordsChanged(object? sender, NotifyCollectionChangedEventArgs e) => QueueLibraryRefresh();
@@ -426,7 +542,9 @@ public partial class MainWindow : Window
 
     private void SwitchView(bool useGraph)
     {
+        narrowReader = false;
         followGraphPaper = useGraph && !graphVisible;
+        QuietMotion.Enter(useGraph ? GraphPane : CollectionPane);
         graphVisible = useGraph;
         Refresh();
     }
@@ -440,8 +558,32 @@ public partial class MainWindow : Window
         if (PopupPreferred) ShowPopup();
     }
 
+    private void QuestionResults_Click(object sender, RoutedEventArgs e)
+    {
+        var words = Normalize(Search.Text).Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+        var visible = RecordsList.Items.OfType<RecordRow>().Select(row=>row.Record.Id).ToHashSet();
+        studyRoute.OpenMatches(words,visible,record =>
+        {
+            Navigate(null,false,false);
+            studyRoute.StartAt(record);
+            Refresh(record.Id);
+        });
+    }
+
+    private void StartRoute_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: RecordRow row }) return;
+        reader?.Close();
+        Navigate(null, false, false);
+        studyRoute.StartAt(row.Record);
+        RouteHost.Visibility = studyRoute.Visibility;
+        Refresh(row.Record.Id);
+        if (RecordsList.SelectedItem != null) RecordsList.ScrollIntoView(RecordsList.SelectedItem);
+    }
+
     private void RouteSelected(StudyRecord record)
     {
+        if (NarrowReading && !PopupPreferred) studyRoute.ExitFocus();
         var row = RecordsList.Items.OfType<RecordRow>().FirstOrDefault(item => item.Record.Id == record.Id);
         RecordsList.SelectedItem = row;
         SetDetail(row ?? NewRow(record));
@@ -460,6 +602,7 @@ public partial class MainWindow : Window
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 VerticalContentAlignment = VerticalAlignment.Stretch
             };
+            readerContent.PreviewMouseWheel += QuietMotion.Wheel;
             reader = new Window
             {
                 Title = "资料详情 · 雪烬", Owner = this, Width = 475, Height = 500, MinWidth = 320,
@@ -480,24 +623,32 @@ public partial class MainWindow : Window
     private void ApplyDetailLayout()
     {
         bool show = selected != null && !topicIndex && !PopupPreferred && !detailClosed;
-        bool belowList = show && ActualWidth is > 0 and <= 920;
-        bool besideList = show && !belowList;
+        if (!NarrowReading || !show) narrowReader = false;
+        bool besideList = show && !NarrowReading;
+        show = besideList || narrowReader;
+        ReadingColumn.MinWidth = besideList ? Math.Min(485, Math.Max(280, ActualWidth - RailColumn.Width.Value - 285)) : 280;
         DetailColumn.MinWidth = besideList ? 275 : 0;
         DetailColumn.Width = besideList ? detailWidth : new GridLength(0);
         Divider.Width = new GridLength(besideList ? 7 : 0);
-        NarrowDetailRow.Height = belowList ? new GridLength(1.1, GridUnitType.Star) : new GridLength(0);
-        Grid.SetRow(DetailBorder, belowList ? 1 : 0);
-        Grid.SetColumn(DetailBorder, belowList ? 0 : 2);
-        DetailBorder.BorderThickness = belowList ? new Thickness(0, 1, 0, 0) : new Thickness(0);
+        Grid.SetColumn(DetailBorder, narrowReader ? 0 : 2);
+        CloseReader.Visibility = narrowReader ? Visibility.Collapsed : Visibility.Visible;
+        ReaderBack.Visibility = narrowReader ? Visibility.Visible : Visibility.Collapsed;
+        CollectionPane.IsEnabled = GraphPane.IsEnabled = !narrowReader;
         DetailBorder.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         DetailSplitter.Visibility = besideList ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ReopenDetail()
     {
-        if (!detailClosed) return;
+        if (NarrowReading && !PopupPreferred && selected != null)
+        {
+            narrowReader = true;
+            QuietMotion.Enter(DetailBody);
+        }
+        else if (!detailClosed) return;
         detailClosed = false;
         ApplyDetailLayout();
+        if (narrowReader) ReaderBack.Focus();
     }
 
     private void Preference_Changed(object sender, SelectionChangedEventArgs e)
@@ -539,6 +690,7 @@ public partial class MainWindow : Window
     private void ThemeChanged()
     {
         var action = WorkspaceTheme.IsDark ? "切换浅色" : "切换深色";
+        studyRoute.RefreshColors();
         ThemeGlyph.Data = WorkspaceTheme.IsDark ? SunIcon : MoonIcon;
         ThemeToggle.ToolTip = action;
         AutomationProperties.SetName(ThemeToggle, action);
@@ -565,12 +717,39 @@ public partial class MainWindow : Window
     private void Splitter_Changed(object sender, DragCompletedEventArgs e) => detailWidth = DetailColumn.Width;
     private void CloseDetail_Click(object sender, RoutedEventArgs e)
     {
+        if (narrowReader)
+        {
+            narrowReader = false;
+            ApplyDetailLayout();
+            QuietMotion.Enter(graphVisible ? GraphPane : CollectionPane);
+            if (graphVisible) GraphPane.Focus();
+            else RecordsList.Focus();
+            return;
+        }
         detailClosed = true;
         ApplyDetailLayout();
     }
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        if (cardDrag != null)
+        {
+            if (e.Key == Key.Escape) CancelCardDrag();
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && narrowReader)
+        {
+            CloseDetail_Click(this, e);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key == Key.Escape && studyRoute.IsFocusedRoute)
+        {
+            studyRoute.ExitFocus();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape && Search.IsKeyboardFocusWithin && Search.Text.Length != 0)
         {
             Search.Clear();
@@ -585,18 +764,24 @@ public partial class MainWindow : Window
     {
         if (updating || !ready) return;
         SetDetail(RecordsList.SelectedItem as RecordRow);
-        if (selected != null) ReopenDetail();
+        if (selected != null && !NarrowReading) ReopenDetail();
     }
 
     private void Records_Clicked(object sender, MouseButtonEventArgs e)
     {
-        if (ItemsControl.ContainerFromElement(RecordsList, e.OriginalSource as DependencyObject) is not ListBoxItem item) return;
+        var press = cardPress;
+        cardPress = null;
+        if (cardDrag != null || ItemsControl.ContainerFromElement(RecordsList, e.OriginalSource as DependencyObject)
+            is not ListBoxItem { DataContext: RecordRow row } item) return;
+        if (press != null && press.Row != row) return;
         DependencyObject? hit = e.OriginalSource as DependencyObject;
-        while (hit is Visual && hit != item)
+        while (hit != null && hit != item)
         {
-            if (hit is ButtonBase) return;
-            hit = VisualTreeHelper.GetParent(hit);
+            if (hit is ButtonBase or FrameworkElement { Name: "CardDragHandle" }) return;
+            hit = ParentOfCardPart(hit);
         }
+        if (press != null) item.Focus();
+        RecordsList.SelectedItem = row;
         if (PopupPreferred) ShowPopup();
         else ReopenDetail();
     }
@@ -619,6 +804,7 @@ public partial class MainWindow : Window
     private void Search_Changed(object sender, TextChangedEventArgs e)
     {
         if (!ready || updating) return;
+        narrowReader = false;
         UpdateSearchControls();
         searchTimer.Stop();
         searchTimer.Start();
@@ -629,6 +815,7 @@ public partial class MainWindow : Window
 
     private void Kind_Click(object sender, RoutedEventArgs e)
     {
+        QuietMotion.Enter(RecordsList);
         kind = (sender as Button)?.Tag as string;
         Refresh();
     }
@@ -683,13 +870,21 @@ public partial class MainWindow : Window
     private void ChangeCardLayout(bool showCards)
     {
         if (cards == showCards) return;
+        if (!SaveSetting("record_layout", showCards ? "cards" : "compact")) return;
+        QuietMotion.Enter(RecordsList);
         cards = showCards;
-        RecordsList.ItemContainerStyle = (Style)FindResource(showCards ? "CardContainer" : "RecordContainer");
-        RecordsList.ItemsPanel = (ItemsPanelTemplate)FindResource(showCards ? "RecordCardsPanel" : "RecordRowsPanel");
-        ScrollViewer.SetCanContentScroll(RecordsList, !showCards);
+        ApplyDetailLayout();
+        ApplyRecordLayout();
+        UpdateRecordPresentation();
+    }
+
+    private void ApplyRecordLayout()
+    {
+        RecordsList.ItemContainerStyle = (Style)FindResource(cards ? "RecordTileContainer" : "RecordContainer");
+        RecordsList.ItemsPanel = (ItemsPanelTemplate)FindResource(cards ? "RecordCardsPanel" : "RecordRowsPanel");
+        RecordsList.ItemTemplate = (DataTemplate)RecordsList.FindResource(cards ? "RecordCardsTemplate" : "RecordRowsTemplate");
         Highlight(RowsMode, !cards);
         Highlight(CardsMode, cards);
-        UpdateRecordPresentation();
     }
 
     private void RecordsFrame_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -704,12 +899,8 @@ public partial class MainWindow : Window
         RecordsList.Tag = cards ? "cards" : columns ? "columns" : "rows";
         RecordHeaders.Visibility = columns && hasRecords ? Visibility.Visible : Visibility.Collapsed;
         bool separateCards = cards && hasRecords;
-        RecordsFrame.BorderThickness = new Thickness(separateCards ? 0 : 1);
-        if (separateCards)
-        {
-            RecordsFrame.Background = Brushes.Transparent;
-            CardItemWidth = TileWidth(RecordsFrame.ActualWidth, 300);
-        }
+        RecordsFrame.BorderThickness = new Thickness(0);
+        if (separateCards) RecordsFrame.Background = Brushes.Transparent;
         else RecordsFrame.SetResourceReference(Border.BackgroundProperty, "EmberSurface");
     }
 
@@ -747,6 +938,7 @@ public partial class MainWindow : Window
     private void Rows_Click(object sender, RoutedEventArgs e) => ChangeCardLayout(false);
     private void Cards_Click(object sender, RoutedEventArgs e) => ChangeCardLayout(true);
     private void Card_Click(object sender, RoutedEventArgs e) => CardRequested?.Invoke();
+    private void Zotero_Click(object sender, RoutedEventArgs e) => ZoteroRequested?.Invoke();
     private void Paste_Click(object sender, RoutedEventArgs e) => PasteRequested?.Invoke();
     private void Orb_Click(object sender, RoutedEventArgs e) => OrbRequested?.Invoke();
     private void Settings_Click(object sender, RoutedEventArgs e) => WorkspaceSettingsRequested?.Invoke();
@@ -773,9 +965,13 @@ public partial class MainWindow : Window
     }
     private void Original_Click(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not RecordRow row || !IsWebUrl(row.Record.Url)) return;
-        try { Process.Start(new ProcessStartInfo(row.Record.Url) { UseShellExecute = true }); }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "无法打开原网页", MessageBoxButton.OK, MessageBoxImage.Warning); }
+        if ((sender as FrameworkElement)?.DataContext is not RecordRow { OriginalAddress: string address }) return;
+        try
+        {
+            if (LocalDocuments.Supported(address)) LocalDocuments.Open(address);
+            else Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "无法打开原文", MessageBoxButton.OK, MessageBoxImage.Warning); }
     }
     private void PriorityFlag_Click(object sender, RoutedEventArgs e)
     {
@@ -797,11 +993,12 @@ public partial class MainWindow : Window
         try { store.Save(record); return true; }
         catch (Exception ex) { MessageBox.Show(this, ex.Message, "未能保存学习记录", MessageBoxButton.OK, MessageBoxImage.Warning); return false; }
     }
-    private static StudyRecord Copy(StudyRecord r) => new() { Id = r.Id, Title = r.Title, Kind = r.Kind, Source = r.Source,
+    internal static StudyRecord Copy(StudyRecord r) => new() { Id = r.Id, Title = r.Title, Kind = r.Kind, Source = r.Source,
         Url = r.Url, Created = r.Created, Summary = r.Summary, SummaryCleared = r.SummaryCleared,
-        Tags = r.Tags.ToList(), PaperIds = r.PaperIds.ToList(), ReviewFirst = r.ReviewFirst, Revision = r.Revision };
+        LocalFiles = r.LocalFiles.ToList(), Tags = r.Tags.ToList(), PaperIds = r.PaperIds.ToList(), ReviewFirst = r.ReviewFirst, Revision = r.Revision };
 
-    private void EditRecord(StudyRecord? original)
+    private void EditRecord(StudyRecord? original) => EditWithFiles(original,null);
+    private void EditWithFiles(StudyRecord? original,string[]? files)
     {
         var record = original == null ? new StudyRecord { Id = Guid.NewGuid().ToString("N"), Kind = "note", Source = "个人笔记",
             Created = DateTimeOffset.Now, Title = "", Summary = "", Url = "", Tags = topic == null ? new() : new() { topic }, PaperIds = new() } : Copy(original);
@@ -828,7 +1025,7 @@ public partial class MainWindow : Window
                 Margin = new Thickness(0, 12, 0, 0), Foreground = WorkspaceTheme.Brush("EmberDanger") };
             delete.Click += (_, _) =>
             {
-                if (MessageBox.Show(editor, $"确定删除“{original.Title}”？", "删除学习记录",
+                if (MessageBox.Show(editor, $"确定删除“{original.Title}”？\n相关路线引用会移除，以它为起点的疑问也会删除。其他资料与本地文件保留。", "删除学习记录",
                         MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 try
                 {
@@ -857,6 +1054,7 @@ public partial class MainWindow : Window
             stack.Children.Add(box); return box;
         }
         var title = Field("标题", record.Title);
+        FileEditor(editor, stack, record, title,files);
         var tags = Field("标签（用逗号分隔）", string.Join("，", record.Tags));
         string stamp = record.Created.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         var time = Field("收录时间", stamp);
@@ -867,11 +1065,9 @@ public partial class MainWindow : Window
         var classification = new StackPanel { Margin = new Thickness(12,4,0,0) };
         var kindPicker = new ComboBox { ItemsSource = new[] { "自动识别", "论文", "网页", "AI 对话", "个人笔记" },
             SelectedIndex = 0, MinWidth = 115, Style = (Style)FindResource("Choice"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0,4,0,4) };
-        if (original == null)
-        {
-            classification.Children.Add(new TextBlock { Text = "资料类型" });
-            classification.Children.Add(kindPicker);
-        }
+        kindPicker.SelectedIndex = original?.Kind switch { "paper"=>1, "web"=>2, "ai"=>3, "note"=>4, _=>0 };
+        classification.Children.Add(new TextBlock { Text = "资料类型" });
+        classification.Children.Add(kindPicker);
         var paperOptions = new List<CheckBox>();
         foreach (var paper in store.Records.Where(r => r.Kind == "paper" && r.Id != record.Id).OrderBy(r => r.Title))
         {
@@ -881,7 +1077,7 @@ public partial class MainWindow : Window
             classification.Children.Add(box); paperOptions.Add(box);
         }
         if (classification.Children.Count > 0)
-            stack.Children.Add(new Expander { Header = original == null ? "资料类型与关联论文" : "关联论文",
+            stack.Children.Add(new Expander { Header = "资料类型与关联论文",
                 Content = classification, Foreground = WorkspaceTheme.Brush("EmberSupport"), Margin = new Thickness(0,11,0,0) });
         var error = new TextBlock { Foreground = WorkspaceTheme.Brush("EmberDanger"), Margin = new Thickness(0,7,0,0), TextWrapping = TextWrapping.Wrap };
         stack.Children.Add(error);
@@ -903,11 +1099,22 @@ public partial class MainWindow : Window
             record.Tags = tags.Text.Split(new[]{',','，','、',';','；','\n'}, StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (time.Text.Trim() != stamp) record.Created = new DateTimeOffset(date);
-            if (original == null)
+            record.Kind = kindPicker.SelectedIndex switch
             {
-                record.Kind = kindPicker.SelectedIndex switch { 1 => "paper", 2 => "web", 3 => "ai", 4 => "note", _ => link.Length > 0 ? "web" : "note" };
-                record.Source = link.Length > 0 ? new Uri(link).Host : record.Kind switch { "ai" => "AI 对话", "paper" => "论文", "web" => "网页", _ => "个人笔记" };
+                1 => "paper", 2 => "web", 3 => "ai", 4 => "note",
+                _ => record.LocalFiles.Count == 0 && link.Length > 0 ? "web" : "note"
+            };
+            if (original?.Kind=="paper" && record.Kind!="paper" && store.Records.Any(r=>r.PaperIds.Contains(record.Id)))
+            {
+                error.Text="其他资料仍关联这篇论文。请先解除关联，再更改类型。";
+                error.BringIntoView();
+                return;
             }
+            if (original == null || original.Capture == null &&
+                (original.Kind != record.Kind || original.Url != link || (original.LocalFiles.Count==0)!=(record.LocalFiles.Count==0)))
+                record.Source = record.LocalFiles.Count>0 && record.Kind=="note" ? "本地文件" :
+                    IsWebUrl(link) ? new Uri(link).Host :
+                    record.Kind switch { "ai" => "AI 对话", "paper" => "论文", "web" => "网页", _ => "个人笔记" };
             foreach (var option in paperOptions)
             {
                 var paperId = (string)option.Tag;
@@ -922,6 +1129,12 @@ public partial class MainWindow : Window
         var accepted = editor.ShowDialog() == true;
         if (deleted) reader?.Close();
         if (!accepted) return;
-        if (original == null) RevealRecord(record); else Refresh(record.Id);
+        if (original == null)
+        {
+            var keepNotes = record.Kind=="note" && (kind=="note" || files!=null);
+            RevealRecord(record);
+            if (keepNotes) { kind="note"; Refresh(record.Id); }
+        }
+        else Refresh(record.Id);
     }
 }

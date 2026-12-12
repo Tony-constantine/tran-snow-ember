@@ -16,6 +16,7 @@ public sealed class StudyRecord
     public string Source { get; set; } = "";
     public string Url { get; set; } = "";
     public List<string> Tags { get; set; } = [];
+    public List<string> LocalFiles { get; set; } = [];
     public List<string> PaperIds { get; set; } = [];
     public DateTimeOffset Created { get; set; } = DateTimeOffset.Now;
     public bool ReviewFirst { get; set; }
@@ -224,6 +225,11 @@ public sealed partial class LibraryStore : IDisposable
         var revision = record.Revision > 0 ? record.Revision : old?.Revision;
         EmberSqlite.WriteRecord(connection, transaction, record, revision);
         EmberSqlite.ReplacePaperLinks(connection, transaction, record.Id, record.PaperIds);
+        StoreFiles(connection, transaction, record.Id, record.LocalFiles);
+        if (old?.Capture is { Scope: CaptureScope.LinkOnly, DocumentIdentity: var identity } &&
+            identity.StartsWith("local:",StringComparison.Ordinal) &&
+            !record.LocalFiles.Contains(identity[6..],StringComparer.OrdinalIgnoreCase))
+            EmberSqlite.Execute(connection,transaction,"DELETE FROM record_capture WHERE record_id=$id",("$id",record.Id));
         var updated = EmberSqlite.ReadRecords(connection, transaction, record.Id).Single();
         transaction.Commit();
         PublishRecord(updated);
@@ -243,6 +249,7 @@ public sealed partial class LibraryStore : IDisposable
             """, ("$id", record.Id), ("$revision", record.Revision));
         if (affected == 0)
             throw new InvalidOperationException("记录已更改或删除，请重新打开详情。");
+        RemoveReferences(connection, transaction, record.Id);
         var records = EmberSqlite.ReadRecords(connection, transaction);
         transaction.Commit();
         PublishSnapshot(records);

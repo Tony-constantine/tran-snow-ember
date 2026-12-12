@@ -38,6 +38,8 @@ internal sealed class DesktopCaptureSession : IDisposable
         orb.ManualCaptureRequested += RequestManual;
         orb.TopicRequested += RequestFloatingTopic;
         orb.AutomaticTopicRequested += ClearNextTopic;
+        library.ZoteroRequested += RequestZotero;
+        orb.ZoteroRequested += RequestZotero;
         library.PasteRequested += RequestManual;
         orb.LibraryRequested += showLibrary;
         card.OrbRequested += Fold;
@@ -77,7 +79,9 @@ internal sealed class DesktopCaptureSession : IDisposable
         if (!orb.IsVisible) orb.Show();
     }
 
-    public async void RequestCapture()
+    public void RequestCapture() => RequestSource(false);
+    private void RequestZotero() => RequestSource(true);
+    private async void RequestSource(bool zotero)
     {
         if (disposed || capturing) return;
         if (manual)
@@ -92,12 +96,12 @@ internal sealed class DesktopCaptureSession : IDisposable
         }
 
         var foreground = ForegroundCapture.GetForegroundWindowHandle();
-        var preferred = ForegroundCapture.IsOwnWindow(foreground) ? 0 : foreground;
+        var preferred = zotero || ForegroundCapture.IsOwnWindow(foreground) ? 0 : foreground;
         capturing = true;
         try
         {
             orb.SetState(CaptureOrbState.Saving, "正在识别来源");
-            var source = await Task.Run(() => ForegroundCapture.Observe(preferred));
+            var source = await Task.Run(() => zotero ? ForegroundCapture.ZoteroPapers() : ForegroundCapture.ForCapture(preferred));
             if (disposed) return;
             ForegroundTarget? target = source.ActiveTarget;
             if (preferred != 0 && source.ForegroundWindow != preferred && target?.Handle != preferred)
@@ -105,8 +109,8 @@ internal sealed class DesktopCaptureSession : IDisposable
                 OpenManual(message: "发起收录时的窗口已改变。请重新选择来源，或在这里粘贴内容。");
                 return;
             }
-            if (target is null && source.Candidates.Count == 1) target = source.Candidates[0];
-            if (target is null && source.Candidates.Count > 1)
+            if (target is null && source.Candidates.Count == 1 && !source.Candidates[0].RequiresConfirmation) target = source.Candidates[0];
+            if (target is null && source.Candidates.Count > 0)
             {
                 orb.SetState(CaptureOrbState.Ambiguous, "请选择收录来源");
                 target = new CaptureTargetWindow(library, source.Candidates).Choose();
@@ -115,8 +119,14 @@ internal sealed class DesktopCaptureSession : IDisposable
             if (target is null)
             {
                 SetMatchedTopic(null);
-                OpenManual(message: "没有识别到明确的资料，可以粘贴正文、选段或网址。");
+                OpenManual(message: zotero ? "未找到 Zotero 论文，请在阅读器打开 PDF 后重试。" : "没有识别到明确的资料，可以粘贴正文、选段或网址。");
                 return;
+            }
+            if (target.Kind == "note" && target.RequiresConfirmation && target.FilePath == null)
+            {
+                var path = LocalDocuments.Pick(null,false).FirstOrDefault();
+                if (path == null) { orb.SetState(CaptureOrbState.Unsaved); return; }
+                target = target with { FilePath=path, DocumentIdentity="local:"+path, Title=Path.GetFileNameWithoutExtension(path) };
             }
             if (target.AmbiguousContent)
             {
@@ -200,7 +210,9 @@ internal sealed class DesktopCaptureSession : IDisposable
             SetMatchedTopic(MatchTopic(target.Title, target.Url));
             var identity = target.Url ?? target.DocumentIdentity;
             StudyRecord? saved = null;
-            if (identity is not null) saved = store.FindCaptureSource(SourceFrom(target));
+            if (target.FilePath != null)
+                saved = store.Records.FirstOrDefault(r => r.LocalFiles.Contains(target.FilePath,StringComparer.OrdinalIgnoreCase));
+            else if (identity is not null) saved = store.FindCaptureSource(SourceFrom(target));
             else if (recentUnkeyedTarget is { } recent && target.Handle == recent.Handle &&
                 target.ProcessId == recent.ProcessId && target.WindowCaption == recent.WindowCaption &&
                 target.ActiveDocumentToken == recent.ActiveDocumentToken)
@@ -245,6 +257,17 @@ internal sealed class DesktopCaptureSession : IDisposable
 
     private async Task<CaptureSaveResult> Capture(CaptureSource source, string topic)
     {
+        if (source.DocumentIdentity.StartsWith("local:",StringComparison.Ordinal) &&
+            store.Records.FirstOrDefault(r=>r.LocalFiles.Contains(source.DocumentIdentity[6..], StringComparer.OrdinalIgnoreCase)) is { } prior)
+        {
+            if (!prior.Tags.Contains(topic,StringComparer.OrdinalIgnoreCase))
+            {
+                var copy=MainWindow.Copy(prior);
+                copy.Tags.Add(topic);
+                store.Save(copy);
+            }
+            return new(store.Records.First(r=>r.Id==prior.Id),false);
+        }
         var result = await Task.Run(() => store.SaveCapture(source,
             summarize: !string.IsNullOrWhiteSpace(store.GetSetting(OllamaSummaryClient.ModelSetting)), tags: [topic]));
         RequestSummaryWork();
@@ -253,6 +276,7 @@ internal sealed class DesktopCaptureSession : IDisposable
 
     private async Task<CaptureSource> ReadPageText(CaptureSource source)
     {
+        if (source.Url.Length==0) return source;
         var hasAccessibleText = source.Scope == CaptureScope.AccessibleText;
         if (source.Scope == CaptureScope.Selection ||
             (hasAccessibleText ? !PublicArticleReader.HasSiteArticleAdaptation(source.Url) : !PublicArticleReader.IsEligible(source.Url)))
@@ -297,7 +321,7 @@ internal sealed class DesktopCaptureSession : IDisposable
     private void RefreshKnownTopics() => knownTopics = store.ReadTopicNames()
         .Order(StringComparer.CurrentCultureIgnoreCase).ToArray();
 
-    private void OnTopicChanged(string? previous, string name)
+    private void OnTopicChanged(string? previous, string? name)
     {
         if (disposed) return;
         RefreshKnownTopics();
@@ -652,6 +676,8 @@ internal sealed class DesktopCaptureSession : IDisposable
         store.Records.CollectionChanged -= OnRecordsChanged;
         store.TopicChanged -= OnTopicChanged;
         library.CaptureSummaryRequested -= RequestRetrySummary;
+        library.ZoteroRequested -= RequestZotero;
+        orb.ZoteroRequested -= RequestZotero;
         library.PasteRequested -= RequestManual;
         library.CaptureTopicRequested -= RequestTopic;
         library.TopicImportRequested -= ImportTopic;

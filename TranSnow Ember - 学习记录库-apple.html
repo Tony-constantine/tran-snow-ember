@@ -7,23 +7,79 @@
 const emberPreviewParams = new URL(location.href).searchParams;
 const emberPreviewScene = emberPreviewParams.get('ember-review');
 const emberThumbnail = emberPreviewScene && emberPreviewParams.get('ember-embed') === 'thumbnail';
+const emberTopicExamples = {
+  short: 'AI',
+  long: '跨语言知识图谱中的多模态检索、排序与证据追溯实践笔记 · Transformer 与 TF-IDF'
+};
+const emberTopicWorkspaceKey = 'transnow-ember-topic-workspace-v2';
 const EmberStorage = (() => {
-  if (!emberPreviewScene) return {
-    getItem: key => localStorage.getItem(key),
-    setItem: (key, value) => localStorage.setItem(key, value),
-    removeItem: key => localStorage.removeItem(key)
-  };
-  const demo = new Map();
-  if (['empty-library', 'empty-topics', 'graph-empty'].includes(emberPreviewScene)) {
+  const demo = emberPreviewScene ? new Map() : null;
+  if (demo && ['empty-library', 'empty-topics', 'graph-empty'].includes(emberPreviewScene)) {
     demo.set('transnow-ember-records-v1', '[]');
   }
-  return {
+  if (demo && ['topics-stress','topic-short','topic-long'].includes(emberPreviewScene)) {
+    const examples=Object.values(emberTopicExamples);
+    const names=[...examples,...Array.from({length:98},(_,i)=>'示例知识点 '+String(i+3).padStart(3,'0'))];
+    demo.set('transnow-ember-named-topics-v1',JSON.stringify(names));
+    demo.set('transnow-ember-records-v1',JSON.stringify([{
+      id:'topic-stress-note',title:'对照短名称与长名称',type:'note',source:'个人笔记',url:'',
+      tags:examples,summary:'在侧栏切换这两个知识点，观察上方列表、图谱与操作按钮的位置。',created:Date.UTC(2026,11,11)
+    }]));
+  }
+  const backing = demo ? {
     getItem: key => demo.get(key) ?? null,
     setItem: (key, value) => {
       if (emberPreviewScene === 'reader-session') throw new Error('演示：存储不可用');
       demo.set(key, String(value));
     },
     removeItem: key => demo.delete(key)
+  } : {
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: key => localStorage.removeItem(key)
+  };
+  const members = ['transnow-ember-records-v1', 'transnow-ember-named-topics-v1', 'transnow-ember-workbench-v1'];
+  const readWorkspace = () => JSON.parse(backing.getItem(emberTopicWorkspaceKey));
+  const writeWorkspace = workspace => backing.setItem(emberTopicWorkspaceKey, JSON.stringify(workspace));
+  function writeMember(key,value) {
+    if(value===null)backing.removeItem(key);
+    else if(backing.getItem(key)!==value)backing.setItem(key,value);
+  }
+  function flushWorkspace(workspace) {
+    // The journal is authoritative until all legacy readers can see the same snapshot.
+    const expected=JSON.stringify(workspace);
+    try {
+      for(const key of members){
+        if(backing.getItem(emberTopicWorkspaceKey)!==expected)return false;
+        writeMember(key,workspace.items[key]??null);
+      }
+      if(backing.getItem(emberTopicWorkspaceKey)!==expected)return false;
+      writeWorkspace({rename:workspace.rename});
+      return true;
+    }catch {return false;}
+  }
+  function writeItem(key,value) {
+    let workspace=members.includes(key)&&readWorkspace();
+    if(!workspace?.items||flushWorkspace(workspace))return writeMember(key,value);
+    workspace=readWorkspace();
+    if(!workspace?.items)return writeMember(key,value);
+    workspace.items[key]=value;
+    writeWorkspace(workspace);
+    flushWorkspace(workspace);
+  }
+  return {
+    getItem(key) {
+      const workspace = members.includes(key) && readWorkspace();
+      return workspace?.items ? workspace.items[key] ?? null : backing.getItem(key);
+    },
+    setItem: (key,value) => writeItem(key,String(value)),
+    removeItem: key => writeItem(key,null),
+    commitTopicRename(items, previous, name) {
+      const stored = readWorkspace()?.items || Object.fromEntries(members.map(key => [key, backing.getItem(key)]));
+      const workspace={items:{...stored,...items},rename:{previous,name}};
+      writeWorkspace(workspace);
+      flushWorkspace(workspace);
+    }
   };
 })();
 try {
@@ -45,11 +101,11 @@ try {
   --ui-warning-soft:color-mix(in srgb,var(--ui-warning) 11%,var(--ui-surface));
   --ui-danger-soft:color-mix(in srgb,var(--ui-danger) 10%,var(--ui-surface));
   --ui-shadow:0 16px 48px #1d304623; --ui-scrim:#18263465;
-  --ui-radius:13px; --ui-radius-sm:9px; --ui-radius-lg:17px;
-  --ui-radius-control:9px; --ui-control-height:34px; --ui-choice-height:28px;
+  --ui-radius:14px; --ui-radius-sm:10px; --ui-radius-lg:19px;
+  --ui-radius-control:11px; --ui-control-height:34px; --ui-choice-height:28px;
   --ui-1:4px; --ui-2:8px; --ui-3:12px; --ui-4:16px; --ui-6:24px; --ui-8:32px;
   --ui-title:15px; --ui-body:14px; --ui-caption:12px;
-  --ui-fast:130ms; --ui-scroll:color-mix(in srgb,var(--ui-muted) 32%,transparent);
+  --ui-fast:160ms; --ui-scroll:color-mix(in srgb,var(--ui-muted) 32%,transparent);
   --surface:var(--ui-bg); --card:var(--ui-surface); --soft:var(--ui-rail);
   --stroke:var(--ui-line); --accent:var(--ui-support); --muted:var(--ui-muted);
   --text:var(--ui-text); --faint:var(--ui-muted); --blue:var(--ui-brand); --ease:cubic-bezier(.22,1,.36,1);
@@ -112,7 +168,7 @@ mark {border-radius:2px}
   <div class="caption-buttons" role="group" aria-label="原型窗口控制">
     <button type="button" id="themeToggle" title="切换到明亮风格" aria-label="切换明亮或暗黑风格" aria-pressed="false"><svg class="theme-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M12.8 3.2l-1.1 1.1M4.3 11.7l-1.1 1.1"/></svg><svg class="theme-moon" viewBox="0 0 16 16"><path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3z"/></svg></button>
     <button type="button" id="winMin" title="最小化预览窗口" aria-label="最小化预览窗口"><svg viewBox="0 0 16 16"><path d="M2.5 8.5h11"/></svg></button>
-    <button type="button" id="winSize" title="还原窗口大小" aria-label="还原窗口大小"><svg viewBox="0 0 16 16"><path id="sizeGlyph" d="M5.5 2.5h8v8h-2m-9-6h9v9h-9z"/></svg></button>
+    <button type="button" id="winSize" title="最大化预览窗口" aria-label="最大化预览窗口"><svg viewBox="0 0 16 16"><path id="sizeGlyph" d="M3 3h10v10H3z"/></svg></button>
     <button type="button" id="winClose" title="关闭预览窗口" aria-label="关闭预览窗口"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
   </div>
 </header>
@@ -123,6 +179,7 @@ mark {border-radius:2px}
     <nav class="navgroup" id="nav" aria-label="工作区"></nav>
     <div class="side-section"><span>知识点</span><button type="button" id="addTopic" aria-label="新增知识点" title="新增知识点" aria-haspopup="dialog" data-icon="plus"></button></div>
     <nav class="navgroup" id="sidebarTopics" aria-label="常用知识点"></nav>
+    <button type="button" class="side-button all-topics" id="allTopics" data-view="topics" hidden><span data-icon="chevRight" aria-hidden="true"></span><span>查看全部</span><span class="nav-count" id="allTopicCount"></span></button>
     <div class="rail-tools">
       <div class="rail-label">收录工具</div>
       <button type="button" id="toCard" title="切换到小卡片"><span data-icon="card"></span><span>小卡片</span></button>
@@ -134,7 +191,7 @@ mark {border-radius:2px}
 </aside>
 <div class="stage"><main>
   <header class="page-heading">
-    <h1 id="pageTitle" tabindex="-1">学习记录库</h1>
+    <div class="page-title-slot"><h1 id="pageTitle" tabindex="-1">学习记录库</h1><button id="renameTopic" class="iconbtn" type="button" aria-label="重命名知识点" title="重命名知识点" aria-haspopup="dialog" data-icon="edit" hidden></button></div>
     <div id="readingTools" class="reading-tools">
       <div class="reading-tabs" role="group" aria-label="记录展示方式">
         <button id="listTab" aria-pressed="true"><span data-icon="layers"></span>记录列表</button>
@@ -480,19 +537,22 @@ mark {border-radius:2px}
   function typeChoice(selected) {
     return `<fieldset class="ed-kind"><legend>记录类型</legend><div class="ed-kindset">${Object.entries(types).map(([key,[label,glyph]]) => `<label><input type="radio" name="type" value="${key}" ${selected === key ? 'checked' : ''}><span>${icon(glyph,14)}${label}</span></label>`).join('')}</div></fieldset>`;
   }
-  function topicEditor() {
+  function topicEditor(currentName=null) {
     returnDetail = null;
     restoreEditor = null;
-    show(`${header('新增知识点','')}<form class="ed-form" id="ed-topic-form" novalidate><div class="ed-content">
-      <label class="ed-field"><span class="ed-label">知识点名称</span><input id="ed-topic-name" name="topic" autocomplete="off" aria-describedby="ed-topic-error" required></label>
+    const renaming=currentName!==null;
+    show(`${header(renaming?'重命名知识点':'新增知识点','')}<form class="ed-form" id="ed-topic-form" novalidate><div class="ed-content">
+      <label class="ed-field"><span class="ed-label">知识点名称</span><input id="ed-topic-name" name="topic" value="${escape(currentName)}" autocomplete="off" aria-describedby="ed-topic-error" required></label>
       <p class="ed-topic-error" id="ed-topic-error" role="alert" hidden></p>
-      </div><footer class="ed-foot"><button class="ed-btn" type="button" data-ed-cancel>取消</button><button class="ed-btn ed-primary" type="submit">创建知识点</button></footer></form>`,'topic','#ed-topic-name');
+      </div><footer class="ed-foot"><button class="ed-btn" type="button" data-ed-cancel>取消</button><button class="ed-btn ed-primary" type="submit">${renaming?'保存':'创建知识点'}</button></footer></form>`,'topic','#ed-topic-name');
     const input = dialog.querySelector('#ed-topic-name');
     const error = dialog.querySelector('#ed-topic-error');
+    if(renaming)input.select();
     input.addEventListener('input', () => { input.removeAttribute('aria-invalid'); error.hidden = true; error.textContent = ''; });
     dialog.querySelector('form').addEventListener('submit', event => {
       event.preventDefault();
-      const result = window.EmberApp.addTopic(input.value);
+      const app=window.EmberApp;
+      const result=renaming?app.renameTopic(currentName,input.value):app.addTopic(input.value);
       if (result.error) {
         error.textContent = result.error;
         error.hidden = false;
@@ -500,10 +560,10 @@ mark {border-radius:2px}
         input.focus();
         return;
       }
-      returnFocus = document.getElementById('pageTitle');
+      returnFocus = document.getElementById(renaming?'renameTopic':'pageTitle');
       hide();
-      window.EmberApp.topic(result.name);
-      if (result.durable) window.EmberApp.tip('已创建知识点');
+      if(!renaming)app.topic(result.name);
+      if(result.durable&&result.changed!==false)app.tip(renaming?'已重命名知识点':'已创建知识点');
     });
   }
   function editor(record, fromDetail = false, topic = '') {
@@ -713,7 +773,7 @@ mark {border-radius:2px}
   const routeKey='transnow-ember-study-routes-v1';
   const recordLayoutKey='transnow-ember-record-layout-v1';
   const topicStorageKey='transnow-ember-named-topics-v1';
-  let recordLayout=readLocal(recordLayoutKey,'compact')==='cards'?'cards':'compact';
+  let recordLayout=readLocal(recordLayoutKey,'cards')==='compact'?'compact':'cards';
   function readLocal(key,fallback){
     try{return JSON.parse(EmberStorage.getItem(key))??fallback;}catch{return fallback;}
   }
@@ -721,7 +781,7 @@ mark {border-radius:2px}
     try{EmberStorage.setItem(key,JSON.stringify(value));return true;}
     catch{tip('本地存储不可用，更改仅在本次打开时保留');return false;}
   }
-  const topicKey=name=>normalize(name.normalize('NFKC'));
+  const topicKey=name=>name.trim().normalize('NFKC').toUpperCase();
   const validTopicName=name=>typeof name==='string'&&name.trim().length>0&&name.trim().length<=100;
   function readNamedTopics(fallback=[]){
     const saved=readLocal(topicStorageKey,fallback);
@@ -786,6 +846,40 @@ mark {border-radius:2px}
     namedTopics=[name,...namedTopics];
     return {name,durable:writeLocal(topicStorageKey,namedTopics)};
   }
+  function renameTopicInView(previous,name){
+    if(ui.view==='topic'&&topicKey(ui.tag)===topicKey(previous))ui.tag=name;
+    window.EmberLayout?.renameTopic(previous,name);
+  }
+  function renameTopic(current,raw){
+    if(!validTopicName(raw))return {error:'请输入 1–100 个字符的知识点名称。'};
+    const name=raw.trim(), currentKey=topicKey(current), nextKey=topicKey(name);
+    const known=topics();
+    const previous=known.find(([item])=>topicKey(item)===currentKey)?.[0];
+    if(!previous)return {error:'找不到这个知识点，请重新打开知识点索引。'};
+    if(previous===name)return {name,durable:true,changed:false};
+    if(currentKey!==nextKey&&known.some(([item])=>topicKey(item)===nextKey))return {error:'这个知识点已存在，请使用其他名称。'};
+    if(storageError)return {error:'无法确认已保存的记录。请检查浏览器存储，再重新打开记录库。'};
+    const updateRows=rows=>rows.map(record=>{
+      if(!record.tags.some(tag=>topicKey(tag)===currentKey))return record;
+      const tags=[...new Set(record.tags.map(tag=>topicKey(tag)===currentKey?name:tag))];
+      return {...record,tags};
+    });
+    const nextRecords=updateRows(records);
+    const nextNames=namedTopics.some(item=>topicKey(item)===currentKey)
+      ? namedTopics.map(item=>topicKey(item)===currentKey?name:item) : [name,...namedTopics];
+    const pending=window.EmberWorkbench?.prepareTopicRename(updateRows);
+    const changes={[storageKey]:JSON.stringify(nextRecords),[topicStorageKey]:JSON.stringify(nextNames),...pending?.changes};
+    try { EmberStorage.commitTopicRename(changes,previous,name); }
+    catch { return {error:'无法保存知识点名称。记录与原名称仍保留，请检查浏览器存储后重试。'}; }
+    records=nextRecords;
+    namedTopics=nextNames;
+    pending?.apply();
+    renameTopicInView(previous,name);
+    render();
+    document.dispatchEvent(new CustomEvent('ember-review-change'));
+    window.EmberReader?.update();
+    return {name,durable:true};
+  }
   const find=id=>records.find(r=>r.id===id);
   function tip(message){
     clearTimeout(tip.timer);$('toast').textContent=message;$('toast').classList.add('visible');
@@ -842,17 +936,39 @@ mark {border-radius:2px}
     if(persist()){try{EmberStorage.setItem(exampleKey,'1');}catch{}}
     render();tip('已补充 '+extra.length+' 条图谱样例');return extra.length;
   }
-  window.EmberApp={save,remove,setArticleReview,updateArticlePapers,graphExamplesStatus,addGraphExamples,addTopic,get:find,list:()=>records.slice(),topicNames:()=>topics().map(([name])=>name),durable:()=>!storageError,tip,topic:tag=>doNav('topic',tag),openMaterials:root=>openRouteMaterials(find(root))};
+  window.EmberApp={save,remove,setArticleReview,updateArticlePapers,graphExamplesStatus,addGraphExamples,addTopic,renameTopic,topicKey,get:find,list:()=>records.slice(),topicNames:()=>topics().map(([name])=>name),durable:()=>!storageError,tip,topic:tag=>doNav('topic',tag),openMaterials:root=>openRouteMaterials(find(root))};
   function nav(){
+    const topicNames=topics().map(([tag])=>tag);
     $('nav').innerHTML=Object.keys(labels).map((k,i)=>{
-      const on=ui.view===k, count=[records.length,topics().length,new Set(records.filter(r=>r.reviewFirst===true).map(articleKey)).size][i];
+      const on=ui.view===k, count=[records.length,topicNames.length,new Set(records.filter(r=>r.reviewFirst===true).map(articleKey)).size][i];
       return '<button class="side-button'+(on?' active':'')+'" '+(on?'aria-current="page"':'')+' data-view="'+k+'">'+icon(['layers','graph','star'][i],18)+'<span>'+labels[k]+'</span><span class="nav-count">'+count+'</span></button>';
     }).join('');
-    const visibleTopics=[...new Set([...namedTopics,...topics().map(([tag])=>tag)])].slice(0,6);
-    $('sidebarTopics').innerHTML=visibleTopics.map((tag,i)=>{
-      const active=ui.view==='topic'&&ui.tag===tag;
-      return '<button class="side-button side-topic'+(active?' active':'')+'" '+(active?'aria-current="page" ':'')+'data-topic="'+esc(tag)+'" title="'+esc(tag)+'"><i class="topic-dot" style="--topic:'+colors[i%colors.length]+'"></i><span>'+esc(tag)+'</span></button>';
-    }).join('');
+    const quickTopics=$('sidebarTopics'),limit=6,current=ui.view==='topic'?ui.tag:'';
+    const visibleTopics=[...new Set([...namedTopics,...topicNames])].slice(0,limit);
+    if(current && topicNames.includes(current) && !visibleTopics.includes(current)) visibleTopics[limit-1]=current;
+    const stamp=JSON.stringify(visibleTopics);
+    if(quickTopics.dataset.topics!==stamp){
+      quickTopics.innerHTML=visibleTopics.map((tag,i)=>'<button class="side-button side-topic" data-topic="'+esc(tag)+'" title="'+esc(tag)+'"><i class="topic-dot" style="--topic:'+colors[i%colors.length]+'"></i><span>'+esc(tag)+'</span></button>').join('');
+      quickTopics.dataset.topics=stamp;
+    }
+    for(const button of quickTopics.children){
+      const active=button.dataset.topic===current;
+      button.classList.toggle('active',active);
+      if(active)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');
+    }
+    if(quickTopics.dataset.current!==current){
+      quickTopics.dataset.current=current;
+      const selected=quickTopics.querySelector('[aria-current="page"]');
+      if(selected){
+        const view=quickTopics.getBoundingClientRect(), row=selected.getBoundingClientRect();
+        if(row.bottom>view.bottom)quickTopics.scrollTop+=row.bottom-view.bottom;
+        else if(row.top<view.top)quickTopics.scrollTop+=row.top-view.top;
+      }
+    }
+    const allTopics=$('allTopics');
+    allTopics.hidden=topicNames.length<=limit;
+    allTopics.setAttribute('aria-label','查看全部 '+topicNames.length+' 个知识点');
+    $('allTopicCount').textContent=String(topicNames.length);
     $('storageStatus').parentElement.classList.toggle('session',storageError);
     $('storageStatus').textContent=storageError?'当前会话保存':'本地记录库';
   }
@@ -1140,7 +1256,12 @@ mark {border-radius:2px}
     const shortTime=when.toLocaleDateString('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'});
     const move=(direction,label,glyph,peer)=>'<button type="button" data-move="'+esc(r.id)+'" data-direction="'+direction+'" aria-label="'+label+' · '+esc(r.title)+'" title="'+label+'"'+(peer?'':' disabled')+'>'+icon(glyph,14)+'</button>';
     const controls=ui.order==='auto'?move(-1,'前移','up',previous)+move(1,'后移','down',next):'';
-    return '<article class="record-row record-card" data-card="'+esc(r.id)+'" data-density="'+recordLayout+'"><button class="row-main" type="button" data-open="'+esc(r.id)+'" title="'+esc(r.title)+'">'+mark(r)+'<span class="row-copy"><span class="row-title">'+highlight(r.title,term)+'</span>'+(context?'<span class="row-summary">'+context+'</span>':'')+'</span><span class="record-meta"><span class="desk-source" title="'+esc(source)+'">'+esc(source)+'</span><time class="desk-time" datetime="'+when.toISOString()+'">'+shortTime+'</time></span></button><div class="record-card-tools">'+toggle+controls+'<span class="card-grip" title="拖动调整顺序" aria-hidden="true">'+icon('grip',15)+'</span></div></article>';
+    const compact=recordLayout==='compact';
+    const meta='<span class="record-meta"><span class="desk-source" title="'+esc(source)+'">'+esc(source)+'</span><time class="desk-time" datetime="'+when.toISOString()+'">'+shortTime+'</time></span>';
+    const tools='<div class="record-card-tools">'+toggle+controls+'<span class="card-grip" title="拖动调整顺序" aria-hidden="true">'+icon('grip',15)+'</span></div>';
+    const body='<button class="row-main" type="button" data-open="'+esc(r.id)+'" title="'+esc(r.title)+'">'+mark(r)+'<span class="row-copy"><span class="row-title">'+highlight(r.title,term)+'</span>'+(context?'<span class="row-summary">'+context+'</span>':'')+'</span>'+(compact?meta:'')+'</button>';
+    const footer=compact?tools:'<div class="record-card-footer">'+meta+tools+'</div>';
+    return '<article class="record-row record-card" data-card="'+esc(r.id)+'" data-density="'+recordLayout+'">'+body+footer+'</article>';
   }
   function empty(title,body,action){
     return '<div class="empty">'+icon('search',26)+'<strong>'+title+'</strong><p>'+body+'</p>'+(action?'<button class="btn clear-results" data-empty-action>'+action+'</button>':'')+'</div>';
@@ -1152,7 +1273,7 @@ mark {border-radius:2px}
     for(const r of records)for(const tag of r.tags)sources.get(tag)?.add(r.source||types[r.type]);
     const rows=pool.map(([tag,count])=>'<li><button type="button" class="topic-entry" data-topic="'+esc(tag)+'" title="'+esc(tag)+'">'+
       icon('tag',15)+'<strong>'+highlight(tag,ui.query.trim())+'</strong><span>'+count+' 条记录 · '+sources.get(tag).size+' 个来源</span>'+icon('chevRight',14)+'</button></li>');
-    const results=term?'<div class="section-head"><div class="section-title"><h2>搜索结果</h2><span class="result-count" aria-live="polite">'+pool.length+' 个知识点</span></div></div>':'';
+    const results='<div class="section-head"><div class="section-title">'+(term?'<h2>搜索结果</h2>':'')+'<span class="result-count" aria-live="polite">'+pool.length+' 个知识点</span></div></div>';
     return results+
       (rows.length?'<ul class="topic-directory" aria-label="知识点">'+rows.join('')+'</ul>':term
         ?empty('没有匹配的知识点','可以换个关键词。','清除搜索')
@@ -1167,14 +1288,18 @@ mark {border-radius:2px}
         order==='new'?b.created-a.created:
         (rank.get(a.id)??Infinity)-(rank.get(b.id)??Infinity)||b.created-a.created));
   }
-  function moveCard(id,targetId){
+  function moveCard(id,targetId,after){
     const from=visibleCards.findIndex(r=>r.id===id),to=visibleCards.findIndex(r=>r.id===targetId);
-    if(ui.order!=='auto'||from===to||from<0||to<0||priorityOf(visibleCards[from])!==priorityOf(visibleCards[to]))return false;
-    const ids=orderedCards(records).map(r=>r.id).filter(key=>key!==id);
-    ids.splice(ids.indexOf(targetId)+(to>from?1:0),0,id);
+    if(from===to||from<0||to<0||priorityOf(visibleCards[from])!==priorityOf(visibleCards[to]))return false;
+    const sorted=ui.order!=='auto';
+    const ids=orderedCards(records,ui.order).map(r=>r.id).filter(key=>key!==id);
+    const insertAfter=after??(to>from);
+    ids.splice(ids.indexOf(targetId)+(insertAfter?1:0),0,id);
+    ui.order='auto';
     cardOrder=ids;
-    writeLocal(cardOrderKey,cardOrder);
+    const saved=writeLocal(cardOrderKey,cardOrder);
     render();
+    if(sorted&&saved)tip('已切换为自定义顺序');
     return true;
   }
   function recordView(){
@@ -1221,10 +1346,12 @@ mark {border-radius:2px}
   let lastListMarkup=null;
   Object.assign(window.EmberApp,{screen:()=>({...ui}),library:()=>doNav('library'),refresh:()=>render()});
   function render(animate=false){
+    if(dragState)endDrag(false);
     nav();
     const title=labels[ui.view]||ui.tag;
     const heading=$('pageTitle');
     heading.textContent=title;heading.title=title;document.title=title+' · TranSnow Ember 雪烬';
+    $('renameTopic').hidden=ui.view!=='topic';
     const search=$('query');
     search.placeholder=ui.view==='topics'?'搜索知识点':ui.view==='priority'?'搜索复习资料':ui.view==='topic'?'搜索相关资料':'搜索学习记录';
     search.setAttribute('aria-label',search.placeholder);
@@ -1282,82 +1409,149 @@ mark {border-radius:2px}
       $('workspace').querySelector('[data-route-paper]')?.focus({preventScroll:true});
     }
   });
-  let dragState=null;
-  const dragThreshold=6;
-  function clearDrop(state){
-    state.target?.classList.remove('card-drop');
-    state.target=null;
-  }
-  function dragTargetAt(x,y){
-    for(const element of document.elementsFromPoint(x,y)){
-      const card=element.closest?.('[data-card]');
-      if(card&&card!==dragState.el)return card;
+  let dragState=null, suppressCardClick=false;
+  const reduceDragMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  function dragScrollHost(list){
+    for(let parent=list.parentElement;parent&&parent!==document.body;parent=parent.parentElement){
+      if(parent.scrollHeight>parent.clientHeight&&/auto|scroll/.test(getComputedStyle(parent).overflowY))return parent;
     }
-    return null;
+    return document.scrollingElement;
+  }
+  function measureDragSlots(state){
+    state.measuredScroll=state.scrollHost.scrollTop;
+    state.slots=[...state.list.children].filter(el=>el.matches('[data-card]'))
+      .map(el=>({el,rect:el.getBoundingClientRect()}));
+  }
+  function placeDraggedCard(state,before){
+    state.list.insertBefore(state.el,before);
+    if(state.pane)state.list.insertBefore(state.pane,state.el.nextElementSibling);
+  }
+  function previewCardMove(state,target,after){
+    const positions=new Map(state.slots.map(({el})=>[el,el.getBoundingClientRect()]));
+    for(const animation of state.animations)animation.cancel();
+    state.animations=[];
+    const next=target.nextElementSibling;
+    const before=after?(next?.id==='recordPane'?next.nextElementSibling:next):target;
+    placeDraggedCard(state,before);
+    measureDragSlots(state);
+    if(reduceDragMotion.matches)return;
+    for(const {el,rect} of state.slots){
+      if(el===state.el)continue;
+      const previous=positions.get(el),dx=previous.left-rect.left,dy=previous.top-rect.top;
+      if(dx||dy)state.animations.push(el.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:150,easing:'ease-out'}));
+    }
+  }
+  function updateCardDrag(state,scroll=true){
+    state.ghost.style.transform=`translate(${state.x-state.x0}px,${state.y-state.y0}px)`;
+    const host=state.scrollHost;
+    const area=host===document.scrollingElement?{left:0,top:0,right:innerWidth,bottom:innerHeight}:host.getBoundingClientRect();
+    state.canDrop=state.x>=area.left&&state.x<=area.right&&state.y>=area.top&&state.y<=area.bottom;
+    if(!state.canDrop)return false;
+    const offset=host.scrollTop-state.measuredScroll;
+    const hit=state.slots.find(({rect})=>state.x>=rect.left&&state.x<rect.right&&state.y+offset>=rect.top&&state.y+offset<rect.bottom);
+    if(hit&&hit.el!==state.el){
+      state.canDrop=priorityOf(find(hit.el.dataset.card))===state.preferred;
+      if(state.canDrop){
+        const after=state.slots.indexOf(hit)>state.slots.findIndex(({el})=>el===state.el);
+        previewCardMove(state,hit.el,after);
+        state.destination={id:hit.el.dataset.card,after};
+      }
+    }
+    if(!scroll)return false;
+    const speed=state.y<area.top+38?-10:state.y>area.bottom-38?10:0;
+    if(!speed)return false;
+    const top=host.scrollTop;
+    host.scrollTop+=speed;
+    return host.scrollTop!==top;
+  }
+  function dragFrame(){
+    const state=dragState;
+    if(!state?.ghost)return;
+    state.frame=0;
+    if(updateCardDrag(state))state.frame=requestAnimationFrame(dragFrame);
   }
   function endDrag(commit){
     const state=dragState;dragState=null;
-    if(!state)return;
-    const target=state.target;
-    clearDrop(state);
-    state.ghost?.remove();
+    if(!state?.ghost)return;
+    cancelAnimationFrame(state.frame);
+    for(const animation of state.animations)animation.cancel();
+    state.ghost.remove();
     state.el.classList.remove('card-lift');
     document.body.classList.remove('card-dragging');
-    if(state.el.hasPointerCapture?.(state.pointerId))state.el.releasePointerCapture(state.pointerId);
-    if(!state.active)return;
-    const swallow=event=>{event.preventDefault();event.stopPropagation();};
-    document.addEventListener('click',swallow,true);
-    setTimeout(()=>document.removeEventListener('click',swallow,true),0);
-    if(commit&&target)moveCard(state.id,target.dataset.card);
+    if(state.list.hasPointerCapture(state.pointerId))state.list.releasePointerCapture(state.pointerId);
+    suppressCardClick=true;
+    const changed=state.slots.findIndex(({el})=>el===state.el)!==state.originalIndex;
+    const destination=state.destination;
+    const id=state.el.dataset.card, focused=state.el.contains(document.activeElement);
+    if(commit&&state.canDrop&&changed&&destination&&moveCard(id,destination.id,destination.after)){
+      if(focused)[...$('workspace').querySelectorAll('[data-card]')].find(card=>card.dataset.card===id)
+        ?.querySelector('.row-main')?.focus({preventScroll:true});
+      return;
+    }
+    if(state.list.contains(state.el))placeDraggedCard(state,state.originalNext);
   }
-  $('workspace').addEventListener('pointerdown',e=>{
-    if(dragState)return;
-    if(e.pointerType==='mouse'&&e.button!==0)return;
-    const card=e.target.closest('[data-card]');if(!card)return;
-    const button=e.target.closest('button');
-    if(button&&!button.classList.contains('row-main'))return;
-    if(e.target.closest('select,input,textarea,a'))return;
-    if(e.pointerType==='touch'&&!e.target.closest('.card-grip'))return;
-    const rect=card.getBoundingClientRect();
-    dragState={id:card.dataset.card,el:card,pointerId:e.pointerId,x0:e.clientX,y0:e.clientY,
-      dx:e.clientX-rect.left,dy:e.clientY-rect.top,rect,active:false,target:null,ghost:null};
+  document.addEventListener('pointerdown',()=>{suppressCardClick=false;},true);
+  document.addEventListener('click',event=>{
+    if(!suppressCardClick||event.detail===0)return;
+    suppressCardClick=false;
+    event.preventDefault();event.stopImmediatePropagation();
+  },true);
+  $('workspace').addEventListener('pointerdown',event=>{
+    if(dragState||!event.isPrimary||event.button!==0)return;
+    const card=event.target.closest('[data-card]');
+    if(!card||event.target.closest('button:not(.row-main),select,input,textarea,a,[contenteditable]'))return;
+    if(event.pointerType==='touch'&&!event.target.closest('.card-grip'))return;
+    dragState={el:card,list:card.parentElement,pointerId:event.pointerId,x0:event.clientX,y0:event.clientY,frame:0,animations:[]};
   });
-  window.addEventListener('pointermove',e=>{
-    const state=dragState;if(!state||e.pointerId!==state.pointerId)return;
-    if(!state.active){
-      if(Math.hypot(e.clientX-state.x0,e.clientY-state.y0)<dragThreshold)return;
-      state.active=true;
-      if(ui.order!=='auto'){ui.order='auto';const sort=$('sort');if(sort)sort.value='auto';tip('已切换为自定义顺序，拖动可调整位置');}
+  window.addEventListener('pointermove',event=>{
+    const state=dragState;
+    if(!state||event.pointerId!==state.pointerId)return;
+    state.x=event.clientX;state.y=event.clientY;
+    if(!state.ghost){
+      if(Math.hypot(state.x-state.x0,state.y-state.y0)<6)return;
+      const rect=state.el.getBoundingClientRect();
       const ghost=state.el.cloneNode(true);
       ghost.setAttribute('aria-hidden','true');ghost.inert=true;
       ghost.classList.add('card-ghost');ghost.classList.remove('is-reading','card-drop');
       ghost.removeAttribute('data-card');
-      ghost.style.width=state.rect.width+'px';ghost.style.height=state.rect.height+'px';
-      ghost.style.left=state.rect.left+'px';ghost.style.top=state.rect.top+'px';
-      document.getElementById('desktopWindow').appendChild(ghost);
+      Object.assign(ghost.style,{width:rect.width+'px',height:rect.height+'px',left:rect.left+'px',top:rect.top+'px'});
+      document.body.appendChild(ghost);
       state.ghost=ghost;
+      state.preferred=priorityOf(find(state.el.dataset.card));
+      state.scrollHost=dragScrollHost(state.list);
+      state.pane=state.el.nextElementSibling?.id==='recordPane'?state.el.nextElementSibling:null;
+      state.originalNext=(state.pane||state.el).nextElementSibling;
+      measureDragSlots(state);
+      state.originalIndex=state.slots.findIndex(({el})=>el===state.el);
       state.el.classList.add('card-lift');
       document.body.classList.add('card-dragging');
-      state.el.setPointerCapture(e.pointerId);
+      state.list.setPointerCapture(event.pointerId);
     }
-    state.ghost.style.left=(e.clientX-state.dx)+'px';
-    state.ghost.style.top=(e.clientY-state.dy)+'px';
-    const target=dragTargetAt(e.clientX,e.clientY);
-    const allowed=target&&priorityOf(find(target.dataset.card))===priorityOf(find(state.id));
-    if(state.target&&state.target!==target)state.target.classList.remove('card-drop');
-    state.target=allowed?target:null;
-    state.target?.classList.add('card-drop');
-    const nav=$('readingNav'),box=nav.getBoundingClientRect();
-    if(e.clientY<box.top+34)nav.scrollTop-=9;else if(e.clientY>box.bottom-34)nav.scrollTop+=9;
+    event.preventDefault();
+    if(!state.frame)state.frame=requestAnimationFrame(dragFrame);
+  },{passive:false});
+  window.addEventListener('pointerup',event=>{
+    const state=dragState;
+    if(!state||event.pointerId!==state.pointerId)return;
+    if(state.ghost){state.x=event.clientX;state.y=event.clientY;updateCardDrag(state,false);}
+    endDrag(true);
   });
-  window.addEventListener('pointerup',e=>{if(dragState&&e.pointerId===dragState.pointerId)endDrag(true);});
-  window.addEventListener('pointercancel',e=>{if(dragState&&e.pointerId===dragState.pointerId)endDrag(false);});
+  for(const type of ['pointercancel','lostpointercapture'])window.addEventListener(type,event=>{
+    if(dragState&&event.pointerId===dragState.pointerId&&
+       (type==='pointercancel'||event.target===dragState.list))endDrag(false);
+  });
+  window.addEventListener('blur',()=>endDrag(false));
+  window.addEventListener('resize',()=>endDrag(false));
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&dragState?.ghost){event.preventDefault();event.stopImmediatePropagation();endDrag(false);}
+  },true);
   document.addEventListener('ember-papers-change',render);
   $('query').addEventListener('input',e=>{ui.query=e.target.value;render();});
   $('clearQ').addEventListener('click',()=>{$('query').value='';ui.query='';render();$('query').focus();});
   $('clip').addEventListener('click',()=>window.EmberWorkbench.enterReader('web'));
   $('add').addEventListener('click',()=>window.EmberDialogs.openEditor(null,ui.tag));
   $('addTopic').addEventListener('click',()=>window.EmberDialogs.topicEditor());
+  $('renameTopic').addEventListener('click',()=>{if(ui.view==='topic')window.EmberDialogs.topicEditor(ui.tag);});
   $('mobileMenu').addEventListener('click',()=>{
     if(document.body.classList.contains('nav-open')){hideNav();return;}
     document.body.classList.add('nav-open');
@@ -1373,8 +1567,24 @@ mark {border-radius:2px}
   });
   window.addEventListener('storage',e=>{
     if (emberPreviewScene) return;
+    if(e.key===emberTopicWorkspaceKey&&e.newValue){
+      try{
+        const before=JSON.parse(e.oldValue), after=JSON.parse(e.newValue), renamed=after.rename;
+        if(!after.items||(before?.items?.[storageKey]===after.items[storageKey]&&before?.items?.[topicStorageKey]===after.items[topicStorageKey]))return;
+        const updated=readLocal(storageKey,null);
+        if(!Array.isArray(updated)||!updated.every(accept))return;
+        records=updated;
+        namedTopics=readNamedTopics();
+        if(renamed&&(renamed.previous!==before?.rename?.previous||renamed.name!==before?.rename?.name))renameTopicInView(renamed.previous,renamed.name);
+        render();
+        window.EmberPapers?.refreshContext();
+        document.dispatchEvent(new CustomEvent('ember-review-change'));
+        window.EmberReader?.update();
+      }catch{/* Ignore incomplete external changes. */}
+      return;
+    }
     if(e.key===topicStorageKey){namedTopics=readNamedTopics();render();return;}
-    if(e.key===recordLayoutKey){recordLayout=readLocal(recordLayoutKey,'compact')==='cards'?'cards':'compact';render();return;}
+    if(e.key===recordLayoutKey){recordLayout=readLocal(recordLayoutKey,'cards')==='compact'?'compact':'cards';render();return;}
     if(e.key===cardOrderKey||e.key===routeKey){
       if(e.key===cardOrderKey){const next=readLocal(cardOrderKey,[]);cardOrder=Array.isArray(next)?next:[];}
       else{const next=readLocal(routeKey,{});studyRoutes=next&&typeof next==='object'&&!Array.isArray(next)?next:{};}
@@ -1387,7 +1597,7 @@ mark {border-radius:2px}
     }
     if(e.key!==storageKey||!e.newValue)return;
     try{
-      const updated=JSON.parse(e.newValue);
+      const updated=readLocal(storageKey,null);
       if(Array.isArray(updated)&&updated.every(accept)){
         records=updated;
         if(updated.some(r=>r.sampleGraph===true))hasExamples=true;
@@ -1465,6 +1675,10 @@ mark {border-radius:2px}
   function updatePendingPapers(key,paper,value){
     if(window.EmberPapers.applyLink(state.pending,key,paper,value))persistState();
   }
+  function prepareTopicRename(updateRows){
+    const next={...state,pending:updateRows(state.pending)};
+    return {changes:{[metadataKey]:JSON.stringify(next)},apply(){state=next;metaDurable=true;updateControls();}};
+  }
   function shortcutLabel(kind){return (kind==='web'?'Alt + Shift + ':'Ctrl + Alt + ')+state[kind];}
   function updateControls(){
     for(const kind of ['web','desk']){
@@ -1499,8 +1713,8 @@ mark {border-radius:2px}
     if(typeof fields.summary==='string' && fields.summary.trim()!==(record.summary||''))next.briefKind='edited';
     for(const key of ['title','summary','personalNote','tags']){
       if(key==='tags'&&Array.isArray(fields.tags)){
-        const names=new Map(app.topicNames().map(name=>[window.EmberData.normalize(name),name]));
-        next.tags=[...new Set(fields.tags.map(t=>String(t).trim()).filter(Boolean).map(t=>names.get(window.EmberData.normalize(t))||t))];
+        const names=new Map(app.topicNames().map(name=>[app.topicKey(name),name]));
+        next.tags=[...new Set(fields.tags.map(t=>String(t).trim()).filter(Boolean).map(t=>names.get(app.topicKey(t))||t))];
       }else if(typeof fields[key]==='string'&&(key!=='title'||fields[key].trim())) next[key]=fields[key].trim();
     }
     const idx=state.pending.findIndex(r=>r.id===id);
@@ -1703,7 +1917,7 @@ mark {border-radius:2px}
     status(state.connected?(count&&!state.pending.length?'已连接，'+count+' 条暂存记录已入库':'已连接桌面端'):'桌面端已断开，新网页收录将暂存');
   }
   window.EmberWorkbench={
-    get,latest,patch,setReviewFirst,updatePendingPapers,topics:()=>app.topicNames(),enterReader,enterLibrary,openDetail,detailToCard,showCard,collapse,paste,
+    get,latest,patch,setReviewFirst,updatePendingPapers,prepareTopicRename,topics:()=>app.topicNames(),enterReader,enterLibrary,openDetail,detailToCard,showCard,collapse,paste,
     canUndo,undo,captureWeb,capturedPage,capturedSelection,sourceCaptures,currentCaptureStatus,recordCaptureStatus,captureDesk,capturePaperSelection,toggleConnected,
     canOpenDetail:id=>Boolean(app.get(id)),isConnected:()=>state.connected,summaryEnabled:()=>state.autoBrief,
     pendingCount:()=>state.pending.length,isPending:id=>state.pending.some(r=>r.id===id),
@@ -1733,7 +1947,13 @@ mark {border-radius:2px}
   });
   window.addEventListener('storage',e=>{
     if (emberPreviewScene) return;
-    if(e.key===metadataKey){state=readState();updateControls();document.dispatchEvent(new CustomEvent('ember-review-change'));}
+    if(e.key===emberTopicWorkspaceKey){
+      try {
+        const before=JSON.parse(e.oldValue), after=JSON.parse(e.newValue);
+        if(!after?.items||before?.items?.[metadataKey]===after.items[metadataKey])return;
+      } catch {return;}
+    }else if(e.key!==metadataKey)return;
+    state=readState();updateControls();document.dispatchEvent(new CustomEvent('ember-review-change'));
   });
   document.addEventListener('keydown',e=>{
     if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.getModifierState?.('AltGraph')||document.querySelector('dialog[open]'))return;
@@ -2587,21 +2807,28 @@ mark {border-radius:2px}
   'use strict';
   const app=window.EmberApp, papers=()=>window.EmberPapers, atlas=()=>window.EmberAtlas;
   const $=id=>document.getElementById(id), grid=$('readingGrid'), workspace=$('workspace'), pane=$('recordPane'), canvas=$('atlasView');
-  const narrow=matchMedia('(max-width:920px)'), storageKey='transnow-ember-reader-layout-v1';
+  const frame=$('desktopWindow'), storageKey='transnow-ember-reader-layout-v1';
+  let narrow=(frame.clientWidth || innerWidth)<=920;
   let restored={};
   try{restored=JSON.parse(EmberStorage.getItem(storageKey)||'{}')||{};}catch{}
   let preference=restored.preference==='modal'?'modal':'inline';
   const history={...(restored.history||{})};
   let view='list', paperId=null, selected=null, group=null, lastScope='', detailStamp='', popupId=null, rendering=false;
-  let scopeMode='paper',withTopics=true,expanded=false,networkModel=null,detailClosed=narrow.matches;
+  let scopeMode='paper',withTopics=true,expanded=false,networkModel=null,detailClosed=narrow;
   let choices=null, choiceRecord=null, lastFocus=null, manualRecord=null, parked=null, popupPosition=null;
   const scrollPositions={list:0,graph:0};
-  const scrollArea=()=>narrow.matches?grid:$('readingNav');
+  const scrollArea=()=>narrow?grid:$('readingNav');
   const persist=()=>{try{EmberStorage.setItem(storageKey,JSON.stringify({preference,history}));}catch{}};
   const nodes=()=>Array.from(workspace.querySelectorAll('.row-main[data-open]'));
   const paperById=id=>papers()?.papers().find(r=>r.id===id);
   function remember(scope,id){
     if(scope&&id&&history[scope]!==id){history[scope]=id;persist();}
+  }
+  function renameTopic(previous,name){
+    const prior='list/topic/'+previous, next='list/topic/'+name;
+    if(history[prior]){history[next]=history[prior];delete history[prior];persist();}
+    if(lastScope===prior)lastScope=next;
+    if(group===previous)group=name;
   }
   function movePane(parent,before=null){
     if(pane.parentNode===parent && (before===pane || pane.nextSibling===before))return;
@@ -2616,7 +2843,7 @@ mark {border-radius:2px}
     if (!emberThumbnail) target?.scrollIntoView({block:'nearest',behavior:'instant'});
   }
   function placePane(){
-    const row=view==='list'&&narrow.matches&&listRow(selected)?.closest('.record-row');
+    const row=view==='list'&&narrow&&listRow(selected)?.closest('.record-row');
     if(row && !pane.hidden)movePane(row.parentNode,row.nextSibling);
     else movePane(grid);
   }
@@ -2684,6 +2911,7 @@ mark {border-radius:2px}
     if(rendering||!window.EmberStudy||!papers()||!atlas()||!window.EmberNetwork)return;
     rendering=true;
     try{
+      grid.classList.toggle('is-narrow',narrow);
       const ctx=app.screen(),index=ctx.view==='topics',graph=view==='graph'&&!index;
       grid.classList.toggle('network-mode',graph);
       document.querySelector('.stage main').classList.toggle('network-room',graph&&expanded);
@@ -2700,7 +2928,7 @@ mark {border-radius:2px}
       if(group && (!graph || !networkModel.nodes.some(n=>n.kind==='concept'&&n.label===group)))group=null;
       if(graph)renderGraph();
       else nodes().forEach(b=>{
-        const active=b.dataset.open===selected&&(!narrow.matches||!detailClosed);
+        const active=b.dataset.open===selected&&(!narrow||!detailClosed);
         b.closest('.record-row').classList.toggle('is-reading',active);
         if(active)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current');
       });
@@ -2729,11 +2957,11 @@ mark {border-radius:2px}
     manualRecord=view==='list'&&!listRow(id)?id:null;
     remember(lastScope,id);refresh();
     if(open&&preference==='modal')popup(id);
-    else if(open&&narrow.matches&&!pane.hidden&&!emberThumbnail)pane.scrollIntoView({block:'start',behavior:'instant'});
+    else if(open&&narrow&&!pane.hidden&&!emberThumbnail)pane.scrollIntoView({block:'start',behavior:'instant'});
   }
   function selectGroup(source){
     group=source;detailClosed=false;refresh();
-    if(narrow.matches&&group&&!emberThumbnail)pane.scrollIntoView({block:'nearest',behavior:'instant'});
+    if(narrow&&group&&!emberThumbnail)pane.scrollIntoView({block:'nearest',behavior:'instant'});
   }
   function pickPaper(id){
     if(!paperById(id))return;
@@ -2781,10 +3009,10 @@ mark {border-radius:2px}
     select(id);
     if(preference==='inline'&&!emberThumbnail)listRow(id)?.scrollIntoView({block:'nearest',behavior:'instant'});
   }
-  window.EmberLayout={select,selectGroup,pickPaper,popup,reveal,refresh,beforeListChange,graphScope,expandGraph,toggleTopics:()=>{withTopics=!withTopics;if(!withTopics)group=null;refresh();},
+  window.EmberLayout={select,selectGroup,pickPaper,popup,reveal,refresh,renameTopic,beforeListChange,graphScope,expandGraph,toggleTopics:()=>{withTopics=!withTopics;if(!withTopics)group=null;refresh();},
     activePaper:()=>papers().active(),toggleStudying:id=>papers().toggle(id),
     closeDetail:()=>{detailClosed=true;refresh();backToSelection();},
-    onNavigate:()=>{view='list';expanded=false;detailClosed=narrow.matches;manualRecord=null;group=null;selected=null;lastScope='';scrollArea().scrollTop=0;}
+    onNavigate:()=>{view='list';expanded=false;detailClosed=narrow;manualRecord=null;group=null;selected=null;lastScope='';scrollArea().scrollTop=0;}
   };
   $('listTab').onclick=()=>switchView('list');$('atlasTab').onclick=()=>switchView('graph');
   for(const el of [$('readingPreference'),$('settingsReading')])el.onchange=()=>setPreference(el.value);
@@ -2800,7 +3028,12 @@ mark {border-radius:2px}
   });
   document.addEventListener('ember-papers-change',refresh);
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&expanded&&!document.querySelector('dialog[open]'))expandGraph();});
-  narrow.addEventListener('change',placePane);
+  new ResizeObserver(()=>{
+    const width=frame.clientWidth;
+    if(!width || narrow===(width<=920))return;
+    narrow=width<=920;
+    refresh();
+  }).observe(frame);
   document.addEventListener('DOMContentLoaded',refresh);
 })();
 </script>
@@ -3670,23 +3903,42 @@ mark {border-radius:2px}
 </script>
 <style id="desktop-workspace-style">
 :root {
+  --desk-gutter:clamp(12px, 2.2vmin, 28px);
+  --desk-height:min(850px, calc(100dvh - 2 * var(--desk-gutter)));
   --dw-side:232px;
   --dw-caption:56px;
   --dw-status:26px;
-  --work-inset:clamp(28px, 4vw, 58px);
+  --work-inset:clamp(22px, 2.5vw, 32px);
   --record-source:132px;
   --record-date:95px;
   --record-actions:76px;
   --record-columns:minmax(0,1fr) var(--record-source) var(--record-date);
 }
+body {display:flow-root;background:radial-gradient(ellipse at 50% 20%,var(--ui-bg),color-mix(in srgb,var(--ui-rail) 88%,var(--ui-support)) 100%)}
 #desktopWindow {
   position:relative;
+  left:var(--desk-offset-x,0px);
+  top:var(--desk-offset-y,0px);
   display:grid;
   grid-template:"caption caption" var(--dw-caption) "rail work" minmax(0,1fr) "status status" var(--dw-status) / var(--dw-side) minmax(0,1fr);
-  height:100dvh;
+  width:min(1300px, calc(100% - 2 * var(--desk-gutter)));
+  height:var(--desk-height);
+  margin:calc((100dvh - var(--desk-height)) / 2) auto 0;
+  border:1px solid var(--ui-line);
+  border-radius:24px;
+  box-shadow:0 7px 22px color-mix(in srgb,var(--ui-text) 9%,transparent),var(--ui-shadow);
   overflow:hidden;
   isolation:isolate;
   background:var(--ui-bg);
+  transition:border-radius var(--ui-fast) var(--ease),box-shadow var(--ui-fast) var(--ease);
+}
+#desktopWindow.maximized, :root[data-ember-embed=thumbnail] #desktopWindow {
+  left:0;top:0;width:100%;height:100dvh;margin:0;border:0;border-radius:0;box-shadow:none;
+}
+#desktopWindow.caption-dragging .desktop-caption {cursor:grabbing}
+:root:not([data-ember-embed=thumbnail]) #desktopWindow:not(.maximized) .desktop-caption {touch-action:pan-y}
+@media (pointer:fine) {
+  :root:not([data-ember-embed=thumbnail]) #desktopWindow:not(.maximized) .desktop-caption {cursor:grab}
 }
 .desktop-caption {
   grid-area:caption;
@@ -3749,14 +4001,6 @@ mark {border-radius:2px}
 #themeToggle {margin-right:8px;background:var(--ui-bg)}
 #themeToggle:hover {background:var(--ui-hover)}
 .mobile-toggle,.shade {display:none}
-#desktopWindow.restored {
-  width:min(1280px,calc(100% - 40px));
-  height:calc(100dvh - 38px);
-  margin:19px auto;
-  border:1px solid var(--ui-line);
-  border-radius:var(--ui-radius-lg);
-  box-shadow:var(--ui-shadow);
-}
 #windowShelf {min-height:100dvh;display:grid;place-items:center}
 #restoreDesktop {
   display:flex;
@@ -3782,7 +4026,8 @@ mark {border-radius:2px}
   border-right:1px solid var(--ui-line);
   z-index:4;
 }
-.navwrap {flex:1;min-height:0;overflow:auto;padding:14px 12px;scrollbar-width:thin}
+.navwrap {flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;padding:14px 12px;scrollbar-width:thin}
+.navwrap > :not(#sidebarTopics) {flex:none}
 .rail-label,.side-section {padding:0 10px 8px;color:var(--ui-muted);font-size:var(--ui-caption);font-weight:650}
 .side-section {display:flex;align-items:center;justify-content:space-between;gap:4px;padding:10px 4px 3px 10px}
 #addTopic {display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:var(--ui-radius-control);color:var(--ui-muted)}
@@ -3791,6 +4036,8 @@ mark {border-radius:2px}
 .ed-topic-error {margin:0;color:var(--ui-danger);font-size:.85rem}
 @media(pointer:coarse){#addTopic {width:44px;height:44px}}
 .navgroup {display:grid;gap:3px}
+#sidebarTopics {grid-auto-rows:max-content;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--ui-scroll) transparent}
+#sidebarTopics:not(:empty) {min-height:32px}
 .side-button,.rail-tools button,.storage {
   display:flex;
   align-items:center;
@@ -3811,14 +4058,17 @@ mark {border-radius:2px}
 .topic-dot {display:inline-block;flex:none;width:7px;height:7px;border-radius:50%;background:var(--topic,var(--ui-support))}
 .side-topic .topic-dot {margin:0 5px;background:color-mix(in srgb,var(--topic,var(--ui-support)) 70%,var(--ui-muted))}
 .nav-count {margin-left:auto;font-size:var(--ui-caption);font-variant-numeric:tabular-nums}
-.rail-tools {margin-top:14px;padding:11px 0 5px;border-top:1px solid var(--ui-line)}
+.all-topics {margin:4px 0 12px;min-height:32px;color:var(--ui-support);font-size:.86rem}
+.rail-tools {margin-top:auto;padding:11px 0 5px;border-top:1px solid var(--ui-line)}
+#sidebarTopics:has(+ .all-topics[hidden]) {margin-bottom:10px}
 .rail-tools button,.storage {font-size:.88rem}
 .storage {margin-top:2px}
 .stage {grid-area:work;min-width:0;min-height:0}
 .stage main {height:100%;min-height:0;display:flex;flex-direction:column}
 .stage main.network-room {position:absolute;inset:var(--dw-caption) 0 var(--dw-status);height:auto;z-index:6;background:var(--ui-bg)}
 .page-heading {
-  display:flex;
+  display:grid;
+  grid-template-columns:clamp(146px,20%,216px) minmax(0,1fr) auto;
   align-items:center;
   gap:14px;
   padding:8px var(--work-inset);
@@ -3827,9 +4077,10 @@ mark {border-radius:2px}
   background:var(--ui-surface);
   border-bottom:1px solid var(--ui-line);
 }
+.page-title-slot {grid-column:1;display:flex;align-items:center;gap:4px;min-width:0}
 .page-heading h1 {
+  flex:1;
   min-width:0;
-  max-width:min(28%, 320px);
   font-size:1.38rem;
   line-height:1.3;
   font-weight:700;
@@ -3838,17 +4089,20 @@ mark {border-radius:2px}
   text-overflow:ellipsis;
   white-space:nowrap;
 }
+.page-title-slot #renameTopic {flex:none;width:30px;height:32px;padding:0}
 .library-actions,.reading-tabs,.reading-tools {display:flex;align-items:center;gap:7px}
-.library-actions {flex:none;margin-left:auto}
+.library-actions {grid-column:3;justify-self:end;min-width:0}
 .library-actions .btn {min-height:36px;padding-inline:10px;white-space:nowrap}
 .library-actions svg {width:15px;height:15px}
-.reading-tools {flex:1;justify-content:space-between;min-width:0}
+.reading-tools {grid-column:2;justify-content:space-between;min-width:0}
 .reading-tabs {flex:none}
 .reading-tabs {gap:3px;padding:3px;border-radius:12px;background:var(--ui-bg);border:1px solid var(--ui-line)}
 .reading-tabs button {
   display:flex;
   align-items:center;
+  justify-content:center;
   gap:6px;
+  width:96px;
   min-height:32px;
   padding:3px 11px;
   border-radius:8px;
@@ -3930,23 +4184,19 @@ mark {border-radius:2px}
 .layout-group button,.layout-return {background:var(--ui-rail);border:1px solid var(--ui-line);border-radius:var(--ui-radius-sm);padding:8px;text-align:left}
 .layout-group button:hover,.layout-return:hover {background:var(--ui-hover)}
 .layout-return {display:none}
-@media(min-width:921px){
-  .reading-grid.has-detail {grid-template-columns:minmax(310px,1fr) 1px minmax(275px,var(--desk-detail,35%))}
-  .reading-grid.has-detail>.pane-grip {display:block}
-  .reading-grid>#recordPane {grid-column:3}
-  #atlasView:not([hidden]),#atlasView .kg-shell {height:100%;min-height:330px}
-  #atlasView .kg-shell {display:flex;flex-direction:column}
-  #atlasView .kg-shell .kg-stage {min-height:170px;flex:1;height:auto}
-}
+.reading-grid:not(.is-narrow).has-detail {grid-template-columns:minmax(310px,1fr) 1px minmax(275px,var(--desk-detail,35%))}
+.reading-grid:not(.is-narrow).has-detail>.pane-grip {display:block}
+.reading-grid:not(.is-narrow)>#recordPane {grid-column:3}
+.reading-grid:not(.is-narrow) #atlasView:not([hidden]),.reading-grid:not(.is-narrow) #atlasView .kg-shell {height:100%;min-height:330px}
+.reading-grid:not(.is-narrow) #atlasView .kg-shell {display:flex;flex-direction:column}
+.reading-grid:not(.is-narrow) #atlasView .kg-shell .kg-stage {min-height:170px;flex:1;height:auto}
 @media(max-width:1100px){:root{--dw-side:196px;--work-inset:25px}}
-@media(max-width:920px){
-  .reading-grid {display:block;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--ui-scroll) transparent}
-  #readingNav,#recordPane {overflow:visible}
-  #recordPane {margin-block:4px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);scroll-margin:8px}
-  .record-list.is-compact>#recordPane {margin:4px 8px 8px}
-  .layout-return {display:block;margin:8px auto;font-size:.86rem}
-  .reading-grid.network-mode>#recordPane {margin:8px var(--work-inset)}
-}
+.reading-grid.is-narrow {display:block;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--ui-scroll) transparent}
+.reading-grid.is-narrow :is(#readingNav,#recordPane) {overflow:visible}
+.reading-grid.is-narrow #recordPane {margin-block:4px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);scroll-margin:8px}
+.reading-grid.is-narrow .record-list.is-compact>#recordPane {margin:4px 8px 8px}
+.reading-grid.is-narrow .layout-return {display:block;margin:8px auto;font-size:.86rem}
+.reading-grid.is-narrow.network-mode>#recordPane {margin:8px var(--work-inset)}
 @media(max-width:790px){
   :root {--dw-side:0px;--dw-caption:58px;--work-inset:19px}
   .desktop-caption {grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
@@ -3960,32 +4210,37 @@ mark {border-radius:2px}
   .nav-open .shade {display:block;position:absolute;inset:var(--dw-caption) 0 var(--dw-status);background:var(--ui-scrim);z-index:7}
   .caption-name .brand-name {display:none}
 }
-@media(max-width:620px), (791px <= width <= 930px){
+@media(max-width:690px), (791px <= width <= 1020px){
   .page-heading {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px}
-  .page-heading h1 {grid-area:1 / 1;max-width:none;font-size:1.22rem}
+  .page-title-slot {grid-area:1 / 1}
+  .page-heading h1 {font-size:1.22rem}
   .reading-tools {display:contents}
   .reading-tabs {grid-area:1 / 2;justify-self:end}
-  .reading-tabs button {padding-inline:7px;font-size:.87rem}
+  .reading-tabs button {width:88px;padding-inline:7px;font-size:.87rem}
   .reading-tabs svg {width:14px;height:14px}
   .detail-choice {grid-area:2 / 1;justify-self:start;padding-inline:5px}
   .library-actions {grid-area:2 / 2}
   .reading-tools[hidden]+.library-actions {grid-row:1}
 }
 @media(max-width:540px){
-  :root {--work-inset:15px}
+  :root {--work-inset:15px;--desk-gutter:6px}
   .searchwrap {padding-left:8px;gap:5px}
   .searchwrap kbd {display:none}
   .desktop-status {padding-inline:12px}
-  #desktopWindow.restored {margin:6px auto;width:calc(100% - 12px);height:calc(100dvh - 12px)}
+  #desktopWindow {border-radius:16px}
 }
 @media(max-width:360px){
   .caption-mark {display:none}
+  .reading-tabs button {width:73px}
   .reading-tabs svg,.library-actions svg {display:none}
 }
-@media(max-height:545px){
-  .navwrap {padding-top:14px}
-  .rail-tools {padding-top:5px}
-  .rail-tools button,.storage {min-height:28px}
+@media(max-height:650px){
+  .navwrap {padding-block:8px}
+  .rail-label {padding-bottom:5px}
+  .side-section {padding-block:5px 2px}
+  .rail-tools {padding-block:6px 3px}
+  .side-button:not(.side-topic),.rail-tools button,.storage {min-height:30px;padding-block:3px}
+  .all-topics {margin-block:2px 7px}
   .page-heading {padding-block:5px}
 }
 
@@ -4003,7 +4258,7 @@ mark {border-radius:2px}
   font-size:var(--ui-caption);
   font-weight:610;
 }
-.record-row {position:relative;display:flex;align-items:center;min-width:0;background:var(--ui-surface);transition:background-color var(--ui-fast)}
+.record-row {position:relative;display:flex;align-items:center;min-width:0;background:var(--ui-surface);transition:background-color var(--ui-fast) var(--ease),border-color var(--ui-fast) var(--ease),box-shadow var(--ui-fast) var(--ease),opacity var(--ui-fast) var(--ease)}
 .is-compact .record-row {min-height:56px;border-bottom:1px solid var(--ui-line)}
 .is-compact .record-row:last-child {border-bottom:0;border-radius:0 0 var(--ui-radius-lg) var(--ui-radius-lg)}
 .record-row:hover {background:var(--ui-hover)}
@@ -4030,27 +4285,38 @@ mark {border-radius:2px}
 .record-card-tools [data-move] {position:absolute;opacity:0;pointer-events:none;right:43px;background:var(--ui-surface)}
 .record-card-tools [data-move][data-direction="-1"] {right:77px}
 .record-card-tools [data-move]:focus-visible {opacity:1;z-index:1}
-.record-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;align-items:stretch}
-.record-cards .record-row,.card-ghost[data-density=cards] {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;border:1px solid var(--ui-line);border-radius:var(--ui-radius)}
-.record-cards .record-row:hover {border-color:color-mix(in srgb,var(--ui-line) 60%,var(--ui-muted));background:var(--ui-hover)}
-.record-cards .record-row.is-reading {border-color:var(--ui-support);background:var(--ui-selected)}
-.record-cards .row-main,.card-ghost[data-density=cards] .row-main {align-items:start;padding:10px 4px 10px 12px;display:grid;grid-template-columns:34px minmax(0,1fr);row-gap:6px}
-.record-cards .row-main .record-meta,.card-ghost[data-density=cards] .record-meta {grid-column:2;gap:8px}
-.record-cards .row-title,.card-ghost[data-density=cards] .row-title {display:-webkit-box;white-space:normal;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.record-cards .record-card-tools {padding:8px 5px 0 0}
-.record-cards .record-card-tools button,.record-cards .card-grip {width:28px}
+.record-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;align-items:stretch}
+.record-row[data-density=cards] {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:1fr auto;align-items:stretch;min-height:108px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);overflow:hidden}
+.record-cards .record-row:hover {border-color:color-mix(in srgb,var(--ui-line) 57%,var(--ui-support));background:var(--ui-hover);box-shadow:0 3px 9px color-mix(in srgb,var(--ui-text) 7%,transparent)}
+.record-cards .record-row.is-reading {border-color:color-mix(in srgb,var(--ui-support) 70%,var(--ui-line));background:var(--ui-selected)}
+.record-cards .record-row.is-reading::before {inset:0 auto 0 0}
+[data-density=cards] .row-main {align-items:start;padding:13px 12px 11px;display:grid;grid-template-columns:34px minmax(0,1fr);column-gap:10px;min-height:66px;cursor:grab}
+[data-density=cards] .row-title {display:-webkit-box;white-space:normal;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-wrap:pretty}
+[data-density=cards] .source-mark {box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 20%,transparent)}
+.record-card-footer {min-width:0;display:flex;align-items:center;justify-content:space-between;gap:3px;padding:3px 6px 3px 12px;border-top:1px solid color-mix(in srgb,var(--ui-line) 84%,transparent);background:color-mix(in srgb,var(--ui-bg) 28%,transparent);font-variant-numeric:tabular-nums}
+.record-card-footer .record-meta {gap:6px;flex:1}
+.record-card-footer .desk-source {min-width:0}
+.record-card-footer .desk-time,.record-card-footer .desk-source {font-size:.77rem}
+.record-card-footer .record-card-tools {padding:0;gap:0}
+.record-card-footer :is(.record-card-tools button,.card-grip) {width:28px;height:30px;border-radius:9px}
+.record-card-footer .record-card-tools [data-move] {position:static;opacity:1;pointer-events:auto;background:transparent}
+.record-card-footer .record-card-tools [data-move]:disabled {opacity:.3}
+@container navpane (max-width:545px){.record-cards {grid-template-columns:minmax(0,1fr)}}
 .record-list>#recordPane {grid-column:1/-1}
+#recordPane>.ed-detail {animation:inline-detail-in 170ms var(--ease) both}
+@keyframes inline-detail-in {from {opacity:0;transform:translateY(4px)} to {opacity:1;transform:translateY(0)}}
 body.card-dragging {user-select:none;cursor:grabbing}
-.record-row.card-lift {opacity:.45}
+body.card-dragging :is(.row-main,.card-grip) {cursor:grabbing}
+.record-row.card-lift {opacity:.4;box-shadow:none}
 .record-row.card-drop {outline:2px solid var(--ui-focus);outline-offset:-2px}
-.card-ghost {position:fixed;z-index:80;margin:0;pointer-events:none;opacity:.96;border:1px solid var(--ui-line);box-shadow:var(--ui-shadow);overflow:hidden}
+.card-ghost {position:fixed;z-index:80;margin:0;pointer-events:none;opacity:.97;border:1px solid var(--ui-focus);border-radius:var(--ui-radius);box-shadow:0 12px 32px color-mix(in srgb,var(--ui-text) 20%,transparent);overflow:hidden;will-change:transform}
 @container navpane (max-width:700px){
   .record-controls .result-count {margin-right:auto}
 }
 @container navpane (max-width:480px){
   .record-controls .view-tools {margin-left:0}
 }
-@container navpane (max-width:680px){
+@container navpane (max-width:715px){
   .records-labels {display:none}
   .is-compact .record-row:first-of-type {border-radius:var(--ui-radius-lg) var(--ui-radius-lg) 0 0}
   .is-compact .record-row:only-of-type {border-radius:var(--ui-radius-lg)}
@@ -4092,14 +4358,43 @@ body.card-dragging {user-select:none;cursor:grabbing}
   const win=document.getElementById('desktopWindow'),shelf=document.getElementById('windowShelf');
   const size=document.getElementById('winSize'),restore=document.getElementById('restoreDesktop');
   const grid=document.getElementById('readingGrid'),grip=document.getElementById('paneGrip');
-  let previousFocus=null;
-  function setSize(){
-    const restored=win.classList.toggle('restored'),label=restored?'最大化预览窗口':'还原窗口大小';
-    document.getElementById('sizeGlyph').setAttribute('d',restored?'M3 3h10v10H3z':'M5.5 2.5h8v8h-2m-9-6h9v9h-9z');
-    size.title=label;size.setAttribute('aria-label',label);
+  const caption=win.querySelector('.desktop-caption');
+  let previousFocus=null, position={x:0,y:0}, captionDrag=null;
+  function placeWindow(x,y){
+    if(win.hidden || win.classList.contains('maximized') || emberThumbnail)return;
+    const box=win.getBoundingClientRect();
+    const clamp=(value,offset,edge,length,extent)=>Math.round(Math.min(Math.max(0,extent-length)+offset-edge,Math.max(offset-edge,value)));
+    position={x:clamp(x,position.x,box.left,box.width,document.documentElement.clientWidth),
+      y:clamp(y,position.y,box.top,box.height,window.innerHeight)};
+    win.style.setProperty('--desk-offset-x',position.x+'px');
+    win.style.setProperty('--desk-offset-y',position.y+'px');
   }
-  size.onclick=setSize;
-  win.querySelector('.desktop-caption').ondblclick=e=>{if(!e.target.closest('button,label,input'))setSize();};
+  function setMaximized(maximized){
+    win.classList.toggle('maximized',maximized);
+    const label=maximized?'还原窗口大小':'最大化预览窗口';
+    document.getElementById('sizeGlyph').setAttribute('d',maximized?'M5.5 2.5h8v8h-2m-9-6h9v9h-9z':'M3 3h10v10H3z');
+    size.title=label;size.setAttribute('aria-label',label);
+    if(!maximized)placeWindow(position.x,position.y);
+  }
+  const toggleSize=()=>setMaximized(!win.classList.contains('maximized'));
+  size.onclick=toggleSize;
+  const isCaptionTarget=target=>!target.closest('button,label,input,a,select,textarea');
+  caption.ondblclick=e=>{if(isCaptionTarget(e.target))toggleSize();};
+  caption.addEventListener('pointerdown',e=>{
+    if(e.button!==0 || e.pointerType==='touch' || emberThumbnail || win.classList.contains('maximized') || !isCaptionTarget(e.target))return;
+    captionDrag={id:e.pointerId,x:e.clientX,y:e.clientY,start:position};
+    caption.setPointerCapture(e.pointerId);
+  });
+  caption.addEventListener('pointermove',e=>{
+    const drag=captionDrag;
+    if(!drag || drag.id!==e.pointerId)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(!win.classList.contains('caption-dragging') && Math.hypot(dx,dy)<4)return;
+    win.classList.add('caption-dragging');
+    placeWindow(drag.start.x+dx,drag.start.y+dy);
+  });
+  caption.addEventListener('lostpointercapture',()=>{captionDrag=null;win.classList.remove('caption-dragging');});
+  window.addEventListener('resize',()=>placeWindow(position.x,position.y));
   function park(closed){
     previousFocus=document.activeElement;
     document.getElementById('restoreText').textContent=closed?'重新打开学习记录库':'恢复窗口';
@@ -4107,7 +4402,7 @@ body.card-dragging {user-select:none;cursor:grabbing}
   }
   document.getElementById('winMin').onclick=()=>park(false);
   document.getElementById('winClose').onclick=()=>park(true);
-  restore.onclick=()=>{shelf.hidden=true;win.hidden=false;(previousFocus||size).focus();};
+  restore.onclick=()=>{shelf.hidden=true;win.hidden=false;placeWindow(position.x,position.y);(previousFocus||size).focus({preventScroll:true});};
   const clamp=value=>Math.round(Math.max(28,Math.min(52,value)));
   function setWidth(value){
     const width=clamp(value);grid.style.setProperty('--desk-detail',width+'%');
@@ -4465,7 +4760,7 @@ body.card-dragging {user-select:none;cursor:grabbing}
 .surface-note{color:var(--ui-muted);font-size:.9rem;overflow-wrap:anywhere}
 .surface-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 :root[data-ember-embed] .surface-launcher{display:none}
-#interactionMap{margin:0;inset:0;width:100vw;height:100dvh;max-height:none;border:0;border-radius:0;background:var(--ui-bg)}
+#interactionMap{margin:auto;inset:0;width:min(1300px,calc(100vw - 2 * var(--desk-gutter)));height:var(--desk-height);max-height:none;border-radius:var(--ui-radius-lg);background:var(--ui-bg)}
 #interactionMap[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
 .map-header{background:var(--ui-surface);border-bottom:1px solid var(--ui-line);display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px clamp(14px,3vw,32px)}
 .map-header h2{font-size:clamp(20px,2.8vw,26px);line-height:1.2;letter-spacing:-.035em}
@@ -4591,12 +4886,17 @@ body.card-dragging {user-select:none;cursor:grabbing}
     ['学习记录库', [
       ['library', '记录列表', () => app.library()],
       ['cards', '卡片排列与拖动', () => click('[data-record-layout="cards"]')],
+      ['compact-list', '紧凑列表', () => click('[data-record-layout="compact"]')],
       ['type-paper', '按资料类型筛选', () => click('[data-type="paper"]')],
       ['search', '有结果的搜索', () => search('注意力')],
       ['search-empty', '搜索无结果', () => search('雪烬示例无匹配条目')],
       ['topics', '知识点索引', () => click('[data-view="topics"]')],
       ['empty-topics', '知识点索引空态', () => click('[data-view="topics"]')],
+      ['topics-stress', '100 个知识点的索引', () => click('#allTopics')],
+      ['topic-short', '短名称知识点', () => app.topic(emberTopicExamples.short)],
+      ['topic-long', '长名称知识点', () => app.topic(emberTopicExamples.long)],
       ['topic-create', '新增知识点', () => click('#addTopic')],
+      ['topic-rename', '重命名知识点', () => {app.topic('注意力机制');click('#renameTopic');}],
       ['topic-created', '新增后的知识点页面', () => {
         const result = app.addTopic('阅读训练');
         if (result.name) app.topic(result.name);
@@ -4671,7 +4971,7 @@ body.card-dragging {user-select:none;cursor:grabbing}
     ['显示设置与窗口状态', [
       ['display-settings', '显示与收录设置', () => click('#preferences')],
       ['theme-dark', '暗色外观', () => click('#themeToggle')],
-      ['window-restored', '还原窗口大小', () => click('#winSize')],
+      ['window-restored', '还原窗口大小', () => $('winSize').focus({preventScroll:true})],
       ['window-minimized', '最小化后的恢复入口', () => click('#winMin')],
       ['window-closed', '关闭后的重新打开入口', () => click('#winClose')]
     ]]
@@ -4687,9 +4987,21 @@ body.card-dragging {user-select:none;cursor:grabbing}
       branches:[
         ['新增窗口','名称为空或已经存在',['topic-create'],'留在弹窗修正，取消回到原位置'],
         ['知识点分组','点已有知识点，或打开知识点索引',['topic','topics','empty-topics'],'选中一个知识点后只看它的资料'],
+        ['知识点页面','点击标题旁的铅笔',['topic-rename'],'保存后停留在同一个知识点，资料继续归在该知识点下'],
         ['知识点索引','Windows 桌面版支持 TXT 批量导入（HTML 原型无此入口）',['topic-import'],'导入后进入对应知识点，仅桌面版生效']
       ],
       cross:['find','已经归类的资料仍可在记录库搜索和编辑']
+    },
+    {
+      id:'topic-scale', title:'知识点达到 100 个时', short:'100 个知识点',
+      path:[
+        ['topics-stress','完整索引','100 个知识点','选择短名称'], ['topic-short','短名称页面','工具栏固定','切换到长名称'],
+        ['topic-long','长名称页面','超长自动省略']
+      ],
+      branches:[
+        ['侧栏知识点','最多六个快捷项，包含当前选中项',['topics-stress'],'点击「查看全部」，可搜索其余知识点'],
+        ['长名称页面','悬停标题查看全名',['topic-long'],'列表、图谱与操作按钮位置保持一致']
+      ]
     },
     {
       id:'find', title:'查找与编辑学习资料', short:'查找资料',
@@ -4698,7 +5010,7 @@ body.card-dragging {user-select:none;cursor:grabbing}
         ['detail-inline','资料详情','页内详情','点编辑'], ['record-edit','编辑记录','弹窗']
       ],
       branches:[
-        ['记录库','切换排列或类型，或搜索无匹配',['cards','type-paper','search-empty','empty-library'],'清除筛选回全库'],
+        ['记录库','切换排列或类型，或搜索无匹配',['cards','compact-list','type-paper','search-empty','empty-library'],'清除筛选回全库'],
         ['侧栏知识点','查看一个知识点的资料',['topic'],'点记录进入同一详情'],
         ['侧栏复习优先','查看已标星资料',['priority','priority-empty'],'点记录进入同一详情'],
         ['记录库／资料详情','手动添加、弹窗阅读或删除记录',['record-new','detail-popup','record-delete'],'编辑保存回同一条详情，确认删除后回列表']

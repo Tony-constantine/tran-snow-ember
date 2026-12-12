@@ -14,6 +14,20 @@ public partial class MainWindow
             EditTopic(current);
     }
 
+    private void DeleteTopic_Click(object sender, RoutedEventArgs e)
+    {
+        if (topic is not { } current) return;
+        int count = store.Records.Count(r => r.Tags.Contains(current, StringComparer.OrdinalIgnoreCase));
+        if (MessageBox.Show(this, $"删除知识点“{current}”？\n将解除与 {count} 条资料的关联，资料和学习路线都会保留。",
+            "删除知识点", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+        try
+        {
+            store.DeleteTopic(current);
+            Navigate(null, false, true);
+        }
+        catch (Exception error) { MessageBox.Show(this, error.Message, "未能删除知识点"); }
+    }
+
     private void EditTopic(string? current)
     {
         var editor = new TopicEditorWindow(this, current,
@@ -22,7 +36,7 @@ public partial class MainWindow
             ShowKnowledgePoint(editor.SavedName);
     }
 
-    private void OnTopicChanged(string? previous, string name)
+    private void OnTopicChanged(string? previous, string? name)
     {
         if (!Dispatcher.CheckAccess())
         {

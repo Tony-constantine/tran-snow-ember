@@ -9,6 +9,8 @@ namespace TranSnowEmber;
 internal sealed record ForegroundTarget(nint Handle, int ProcessId, string Application, string Title, string? Url,
     string Kind, string? DocumentIdentity)
 {
+    internal bool RequiresConfirmation { get; init; }
+    internal string? FilePath { get; init; }
     internal string WindowCaption { get; init; } = "";
     internal string? ActiveDocumentToken { get; init; }
     internal bool InputFocused { get; init; }
@@ -19,7 +21,7 @@ internal sealed record ForegroundTarget(nint Handle, int ProcessId, string Appli
 internal sealed record ForegroundObservation(nint ForegroundWindow, ForegroundTarget? ActiveTarget,
     IReadOnlyList<ForegroundTarget> Candidates)
 {
-    public bool IsAmbiguous => ActiveTarget is null && Candidates.Count > 1;
+    public bool IsAmbiguous => ActiveTarget is null && (Candidates.Count > 1 || Candidates.Any(t=>t.RequiresConfirmation));
 }
 
 internal sealed record ForegroundContent(ForegroundTarget Target, string Scope, string? Text, string? Status);
@@ -37,7 +39,7 @@ internal static class ForegroundCapture
     private const int MaximumText = 20_000;
     private const int MaximumUrl = 4_096;
 
-    private enum Surface { Chromium, Firefox, Ai, Document }
+    private enum Surface { Chromium, Firefox, Ai, Document, Local }
 
     private sealed record App(string Name, Surface Surface, string Kind);
     private sealed record NativeWindow(nint Handle, int ProcessId, App App, string Caption);
@@ -58,6 +60,17 @@ internal static class ForegroundCapture
         ["Copilot"] = new("Microsoft Copilot", Surface.Ai, "ai"),
         ["Microsoft.Copilot"] = new("Microsoft Copilot", Surface.Ai, "ai"),
         ["Perplexity"] = new("Perplexity", Surface.Ai, "ai"),
+        ["WINWORD"] = new("Word", Surface.Local, "note"),
+        ["eo2suite"] = new("YiYang", Surface.Local, "note"),
+        ["wps"] = new("WPS", Surface.Local, "note"),
+        ["wpspdf"] = new("WPS PDF", Surface.Local, "note"),
+        ["notepad++"] = new("Notepad++", Surface.Local, "note"),
+        ["Cursor"] = new("Cursor", Surface.Local, "note"),
+        ["MarkText"] = new("MarkText", Surface.Local, "note"),
+        ["Typora"] = new("Typora", Surface.Local, "note"),
+        ["Obsidian"] = new("Obsidian", Surface.Local, "note"),
+        ["Code"] = new("Visual Studio Code", Surface.Local, "note"),
+        ["notepad"] = new("Notepad", Surface.Local, "note"),
         ["zotero"] = new("Zotero", Surface.Document, "paper"),
         ["Acrobat"] = new("Adobe Acrobat", Surface.Document, "paper"),
         ["AcroRd32"] = new("Adobe Acrobat Reader", Surface.Document, "paper"),
@@ -93,8 +106,21 @@ internal static class ForegroundCapture
         }
         if (active != null)
         {
-            var target = ReadPresentation(active).Target;
-            return new(foreground, target, [target]);
+            var targets = Targets(active);
+            if (active.App.Name == "Zotero")
+            {
+                var extra = new List<NativeWindow>();
+                EnumWindows((handle, _) =>
+                {
+                    if (handle != active.Handle && ProcessId(handle)==active.ProcessId &&
+                        ReadNative(handle) is { App.Name: "Zotero" } peer) extra.Add(peer);
+                    return true;
+                },0);
+                targets = targets.Concat(extra.SelectMany(Targets))
+                    .OrderBy(t=>t.RequiresConfirmation)
+                    .DistinctBy(t=>t.DocumentIdentity ?? t.Handle.ToString()).ToArray();
+            }
+            return new(foreground, targets.Length == 1 && !targets[0].RequiresConfirmation ? targets[0] : null, targets);
         }
 
         var windows = new List<NativeWindow>();
@@ -103,14 +129,124 @@ internal static class ForegroundCapture
             if (ReadNative(handle) is { } window) windows.Add(window);
             return windows.Count < MaximumCandidates;
         }, 0);
-        return new(foreground, null, windows.Select(window => ReadPresentation(window).Target).ToArray());
+        return new(foreground, null, windows.SelectMany(Targets).DistinctBy(t => t.DocumentIdentity ?? t.Handle.ToString()).ToArray());
+    }
+
+    internal static ForegroundObservation ForCapture(nint preferred)
+    {
+        var observed=Observe(preferred);
+        if (observed.ActiveTarget!=null) return observed;
+        return observed with { Candidates=observed.Candidates.SelectMany(LocalDocuments.ExpandCandidates)
+            .DistinctBy(t=>t.DocumentIdentity ?? t.Handle.ToString(),StringComparer.OrdinalIgnoreCase).ToArray() };
+    }
+
+    internal static ForegroundObservation ZoteroPapers()
+    {
+        var windows = new List<NativeWindow>();
+        EnumWindows((handle, _) =>
+        {
+            if (ReadNative(handle) is { App.Name: "Zotero" } window) windows.Add(window);
+            return true;
+        },0);
+        var session = ZoteroReader.Resolve(new(0,0,"Zotero","Zotero",null,"paper",null),[]);
+        var candidates = windows.SelectMany(Targets).Concat(session)
+            .OrderBy(t=>t.RequiresConfirmation).DistinctBy(t=>t.DocumentIdentity)
+            .Select(t=>t with { RequiresConfirmation=true }).ToArray();
+        return new(0,null,candidates);
+    }
+
+    internal static ForegroundTarget[] OpenDocuments()
+    {
+        var windows = new List<NativeWindow>();
+        EnumWindows((handle, _) =>
+        {
+            if (ReadNative(handle, includeMinimized:true) is { } window && window.App.Name != "Zotero" &&
+                (window.App.Surface is Surface.Document or Surface.Local ||
+                 window.App.Surface is Surface.Chromium or Surface.Firefox &&
+                    System.Text.RegularExpressions.Regex.IsMatch(window.Caption,@"(?i)\.(pdf|md|markdown|docx?)(\s|$)"))) windows.Add(window);
+            return windows.Count < 24;
+        },0);
+        return windows.SelectMany(Targets).SelectMany(LocalDocuments.ExpandCandidates).Where(t=>t.Url==null && (t.FilePath!=null || t.Kind is "paper" or "note")).ToArray();
+    }
+
+    private static ForegroundTarget[] Targets(NativeWindow window)
+    {
+        if (window.App.Surface is not (Surface.Document or Surface.Local))
+            return [ReadPresentation(window).Target];
+        var name = window.App.Name;
+        var title = CleanTitle(window.Caption,name);
+        var target = new ForegroundTarget(window.Handle,window.ProcessId,name,title,null,window.App.Kind,null)
+            { WindowCaption = window.Caption };
+        if (name=="Zotero")
+        {
+            var labels = new List<string>();
+            try
+            {
+                var root=AutomationElement.FromHandle(window.Handle);
+                foreach(var node in Descendants(root,350,Stopwatch.StartNew(),200,
+                    item=>item.Current.ControlType!=ControlType.Document && item.Current.ControlType!=ControlType.DataGrid))
+                {
+                    var info=node.Current;
+                    if (info.ControlType==ControlType.TabItem && !info.IsPassword &&
+                        !string.IsNullOrWhiteSpace(info.Name)) labels.Add(info.Name);
+                }
+            }
+            catch(Exception ex) when(IsAutomationError(ex)) { }
+            if (!labels.Any() && title!="Zotero") labels.Add(title);
+            var papers=ZoteroReader.Resolve(target,labels);
+            return papers;
+        }
+        if (name=="YiYang")
+            return [target with { Title="选择其他本地文件…", RequiresConfirmation=true }];
+        if ((name is "Visual Studio Code" or "Notepad" or "Notepad++" or "Cursor" or "WPS") &&
+            !System.Text.RegularExpressions.Regex.IsMatch(title,@"(?i)\.(md|markdown|pdf|docx?)(\s|$)")) return [];
+        var path = name=="Word" ? LocalDocuments.WordPath(window.Handle) : LocalDocuments.FromCaption(title);
+        if(path==null)
+        {
+            try
+            {
+                var root=AutomationElement.FromHandle(window.Handle);
+                foreach(var node in Descendants(root,160,Stopwatch.StartNew(),120,
+                    item=>item.Current.ControlType!=ControlType.Document && item.Current.ControlType!=ControlType.Edit))
+                {
+                    var info=node.Current;
+                    if(info.ControlType!=ControlType.TabItem || !node.TryGetCurrentPattern(SelectionItemPattern.Pattern,out var state)
+                        || state is not SelectionItemPattern tab || !tab.Current.IsSelected) continue;
+                    path=LocalDocuments.FromCaption(info.HelpText) ?? LocalDocuments.FromCaption(info.Name);
+                    if (path!=null) break;
+                }
+            }
+            catch(Exception ex) when(IsAutomationError(ex)) { }
+        }
+        if(path!=null)
+            return [target with { FilePath=path, Title=System.IO.Path.GetFileNameWithoutExtension(path),
+                DocumentIdentity="local:"+path, Kind="note" }];
+        return [target with { Kind="note", RequiresConfirmation=true }];
     }
 
     public static ForegroundContent Extract(ForegroundTarget target)
     {
+        if (target.Handle==0 && target.Application=="Zotero" && target.RequiresConfirmation &&
+            ZoteroReader.OpenLink(target.DocumentIdentity)!=null)
+            return ZoteroReader.Resolve(target,[]).Any(t=>t.DocumentIdentity==target.DocumentIdentity)
+                ? ZoteroReader.Extract(target) : Blocked(target,"论文标签已变化，请重新选择。");
         if (ReadNative(target.Handle) is not { } native || native.ProcessId != target.ProcessId)
             return Blocked(target, "原窗口已关闭、最小化或不可读取，可手动粘贴。");
 
+        if (ZoteroReader.OpenLink(target.DocumentIdentity)!=null)
+        {
+            if (native.App.Name!="Zotero" || !Targets(native).Any(t=>t.DocumentIdentity==target.DocumentIdentity &&
+                (!t.RequiresConfirmation || target.RequiresConfirmation)))
+                return Blocked(target, "论文标签已变化，请重新选择。");
+            return ZoteroReader.Extract(target);
+        }
+        if (target.FilePath is { } path)
+        {
+            if (native.Caption!=target.WindowCaption || !LocalDocuments.Supported(path) || !System.IO.File.Exists(path) ||
+                !target.RequiresConfirmation && !Targets(native).Any(t=>string.Equals(path,t.FilePath,StringComparison.OrdinalIgnoreCase)))
+                return Blocked(target,"文档已变化或不可用，请重新选择。");
+            return new(target,"link",null,null);
+        }
         var current = ReadPresentation(native);
         if (!SameTarget(target, current.Target))
             return Blocked(target, "原窗口内容已切换，请重新选择后收录。");
@@ -228,6 +364,11 @@ internal static class ForegroundCapture
             var exposedAddress = documentUrl ?? (sameOuterDocument ? address : null);
             bool restricted = IsRestrictedAddress(exposedAddress, documentUrl != null);
             var url = !ambiguous && !restricted && !addressFocused && exposedAddress != null ? HttpUrl(exposedAddress) : null;
+            if (browser && !ambiguous && !addressFocused && !focus.Input &&
+                exposedAddress?.StartsWith("file:///",StringComparison.OrdinalIgnoreCase)==true &&
+                LocalDocuments.FromCaption(exposedAddress) is { } local)
+                return new Presentation(target with { Title=System.IO.Path.GetFileNameWithoutExtension(local),
+                    FilePath=local, DocumentIdentity="local:"+local, Kind="note" },null);
             var identity = url == null ? null : "url:" + url;
             target = target with
             {
@@ -475,9 +616,9 @@ internal static class ForegroundCapture
         error is ElementNotAvailableException or ElementNotEnabledException or COMException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or TimeoutException or NotSupportedException;
 
-    private static NativeWindow? ReadNative(nint handle)
+    private static NativeWindow? ReadNative(nint handle, bool includeMinimized = false)
     {
-        if (handle == 0 || !IsWindow(handle) || !IsWindowVisible(handle) || IsIconic(handle) || GetWindow(handle, 4) != 0)
+        if (handle == 0 || !IsWindow(handle) || !IsWindowVisible(handle) || (!includeMinimized && IsIconic(handle)) || GetWindow(handle, 4) != 0)
             return null;
         if ((GetWindowLong(handle, -20) & (0x00000080 | 0x08000000)) != 0) return null;
         if (DwmGetWindowAttribute(handle, 14, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return null;
@@ -492,7 +633,7 @@ internal static class ForegroundCapture
             using var process = Process.GetProcessById(pid);
             if (!Applications.TryGetValue(process.ProcessName, out var app)) return null;
             var frame = new StringBuilder(120);
-            if (GetClassName(handle, frame, frame.Capacity) == 0 || !IsSupportedFrame(app.Surface, frame.ToString()))
+            if (GetClassName(handle, frame, frame.Capacity) == 0 || (!(app.Name is "WPS" or "WPS PDF") && !IsSupportedFrame(app.Surface, frame.ToString())))
                 return null;
 
             var caption = new StringBuilder(801);
@@ -512,6 +653,7 @@ internal static class ForegroundCapture
         Surface.Firefox => frame == "MozillaWindowClass",
         Surface.Ai => frame is "Chrome_WidgetWin_1" or "WinUIDesktopWin32WindowClass"
             or "Windows.UI.Core.CoreWindow" or "ApplicationFrameWindow",
+        Surface.Local => frame is "OpusApp" or "Chrome_WidgetWin_1" or "Notepad" or "Notepad++",
         Surface.Document => frame is "MozillaWindowClass" or "AcrobatSDIWindow" or "AcrobatMDIWindow" or "SUMATRA_PDF_FRAME",
         _ => false
     };

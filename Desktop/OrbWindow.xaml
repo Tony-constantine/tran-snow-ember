@@ -12,6 +12,7 @@
           AutomationProperties.Name="收录当前内容">
     <Button.ContextMenu>
       <ContextMenu Background="{DynamicResource EmberSurface}" Foreground="{DynamicResource EmberText}">
+        <MenuItem Header="收录 Zotero 论文…" Click="Zotero_Click"/>
         <MenuItem Header="粘贴链接或文字" Click="Manual_Click"/>
         <MenuItem Header="指定下次知识点…" Click="Topic_Click"/>
         <MenuItem Header="恢复自动匹配" Click="AutomaticTopic_Click"/>

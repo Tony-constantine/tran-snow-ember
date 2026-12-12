@@ -181,10 +181,11 @@ internal static class EmberSqlite
                    r.created_offset_min, r.review_first, r.revision,
                    c.title, c.original_url, c.source, c.kind, c.scope, c.original_text, c.document_identity,
                    c.source_key, c.content_sha256, s.state, s.generated_summary, s.suggested_tags_json, s.error,
-                   r.summary_cleared
+                   r.summary_cleared, files.value_json
             FROM study_record r
             LEFT JOIN record_capture c ON c.record_id = r.id
             LEFT JOIN capture_summary s ON s.record_id = r.id
+            LEFT JOIN workspace_setting files ON files.key = 'record_files:' || r.id
             """;
         var rows = new List<StudyRecord>();
         var where = id is null ? "" : " WHERE r.id = $id ";
@@ -230,6 +231,8 @@ internal static class EmberSqlite
                     record.SuggestedTags = JsonSerializer.Deserialize<string[]>(reader.GetString(21)) ?? [];
                     record.SummaryError = reader.GetString(22);
                 }
+                if (!reader.IsDBNull(24))
+                    record.LocalFiles = JsonSerializer.Deserialize<List<string>>(reader.GetString(24)) ?? [];
                 rows.Add(record);
             }
         }

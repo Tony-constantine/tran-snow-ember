@@ -1,4 +1,5 @@
 using System.IO;
+using System.Windows.Media;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
@@ -13,7 +14,7 @@ internal sealed class StudyRouteView : Border
     private const string SettingKey = "study_routes";
     private const int VisibleMaterialCount = 8;
 
-    private sealed record Question(string Title, string[] MaterialIds);
+    internal sealed record Question(string Title, string[] MaterialIds);
 
     private sealed class MaterialChoice(StudyRecord record, bool chosen)
     {
@@ -32,7 +33,8 @@ internal sealed class StudyRouteView : Border
         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         MaxHeight = 205,
-        Padding = new Thickness(8)
+        Focusable = false,
+        Padding = new Thickness(0)
     };
     private Dictionary<string, Question[]> routes;
     private Dictionary<string, StudyRecord> records = new(StringComparer.Ordinal);
@@ -44,44 +46,115 @@ internal sealed class StudyRouteView : Border
     private bool applyingScope;
 
     public event Action<StudyRecord>? MaterialSelected;
+    public event Action<bool>? FocusChanged;
+    private readonly Button focus = new() { Content = "专注", ToolTip = "专注学习路线" };
+    private readonly Button all = new() { Content = "全部资料", ToolTip = "查看全部相关资料" };
+    private readonly TextBlock count = new() { Margin = new Thickness(4,0,5,0), FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock legend = new() { Text = "●  疑问分支     ┄  待归类资料       点击节点阅读 · 点击疑问编辑", FontSize = 11, Margin = new Thickness(2, 6, 0, 10) };
+    private StudyRecord[] related = [];
+    private bool focused, shortPane;
+    private double paneHeight = 650;
+
+    public bool IsFocusedRoute => focused;
+
+    public void ExitFocus()
+    {
+        if (!focused) return;
+        SetFocus(false);
+        RenderRoute();
+    }
+
+    private void SetFocus(bool value)
+    {
+        focused = value;
+        if (value) expanded = true;
+        focus.Content = value ? "退出专注" : "专注";
+        focus.ToolTip = value ? "退出路线专注" : "专注学习路线";
+        FocusChanged?.Invoke(value);
+    }
+
+    public void RefreshColors() => (flow.Content as RouteMap)?.InvalidateVisual();
+
+    public void Fit(double width, double height)
+    {
+        if (height <= 0 || width <= 0) return;
+        paneHeight = height;
+        shortPane = height < 420;
+        count.Visibility = width >= 620 ? Visibility.Visible : Visibility.Collapsed;
+        all.Content = width < 480 ? "全部" : "全部资料";
+        add.Content = width < 480 ? "＋" : "＋ 添加疑问";
+        add.ToolTip = "添加疑问";
+        ApplySpace();
+    }
+
+    private void ApplySpace()
+    {
+        bool show = focused || (expanded && !shortPane);
+        toggle.Content = show ? "⌄  学习路线" : "›  学习路线";
+        AutomationProperties.SetName(toggle, show ? "折叠学习路线" : "展开学习路线");
+        ((Border)flow.Parent).Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        legend.Visibility = show && paneHeight > 380 ? Visibility.Visible : Visibility.Collapsed;
+        flow.MaxHeight = Math.Max(65, focused ? paneHeight - (paneHeight > 380 ? 82 : 48) : Math.Min(380, paneHeight - 292));
+        flow.Height = focused ? flow.MaxHeight : double.NaN;
+        if (flow.Content is RouteMap map) map.MinHeight = focused ? flow.MaxHeight - 22 : 0;
+    }
 
     public StudyRouteView(Window owner, LibraryStore store)
     {
         this.owner = owner;
         this.store = store;
         routes = LoadRoutes(store);
-        BorderThickness = new Thickness(1);
-        CornerRadius = new CornerRadius(10);
-        SetResourceReference(BorderBrushProperty, "EmberLine");
-        SetResourceReference(BackgroundProperty, "EmberSurface");
-
         var stack = new StackPanel();
-        var header = new DockPanel { Margin = new Thickness(6, 4, 6, 4) };
-        DockPanel.SetDock(toggle, Dock.Left);
-        DockPanel.SetDock(add, Dock.Right);
-        add.Margin = new Thickness(5, 0, 0, 0);
-        toggle.Margin = new Thickness(0, 0, 5, 0);
-        toggle.SetResourceReference(FrameworkElement.StyleProperty, "QuietButton");
-        add.SetResourceReference(FrameworkElement.StyleProperty, "ActionButton");
-        paperPicker.SetResourceReference(FrameworkElement.StyleProperty, "Choice");
-        AutomationProperties.SetName(paperPicker, "学习路线起点论文");
-        header.Children.Add(toggle);
-        header.Children.Add(add);
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
+        toggle.FontSize = 16;
+        toggle.SetResourceReference(Control.ForegroundProperty, "EmberText");
+        foreach (var button in new[] { toggle, focus, add, all })
+        {
+            button.SetResourceReference(StyleProperty, "QuietButton");
+            button.Padding = new Thickness(4, 2, 4, 2);
+            if (button != toggle) button.FontSize = 12;
+            DockPanel.SetDock(button, button == toggle ? Dock.Left : Dock.Right);
+            header.Children.Add(button);
+        }
+        all.SetResourceReference(Control.ForegroundProperty, "EmberSupport");
+        count.SetResourceReference(TextBlock.ForegroundProperty, "EmberMuted");
+        DockPanel.SetDock(count, Dock.Left);
+        header.Children.Add(count);
+        paperPicker.SetResourceReference(StyleProperty, "Choice");
+        paperPicker.SetResourceReference(Control.BackgroundProperty, "EmberHover");
+        paperPicker.SetResourceReference(Control.ForegroundProperty, "EmberText");
+        paperPicker.FontSize = 12;
+        paperPicker.MaxWidth = 260;
+        paperPicker.HorizontalAlignment = HorizontalAlignment.Stretch;
+        paperPicker.DisplayMemberPath = "";
+        paperPicker.ItemTemplate = (DataTemplate)owner.FindResource("PaperName");
+        paperPicker.Margin = new Thickness(3, 0, 6, 0);
+        AutomationProperties.SetName(paperPicker, "学习路线起点");
         header.Children.Add(paperPicker);
         stack.Children.Add(header);
-
-        var canvas = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = flow };
+        var canvas = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = flow, Padding = new Thickness(2) };
         canvas.SetResourceReference(BorderBrushProperty, "EmberLine");
-        flow.SetResourceReference(BackgroundProperty, "EmberBackground");
+        canvas.SetResourceReference(BackgroundProperty, "RouteCanvas");
         AutomationProperties.SetName(flow, "学习路线内容");
         stack.Children.Add(canvas);
+        legend.SetResourceReference(TextBlock.ForegroundProperty, "EmberMuted");
+        stack.Children.Add(legend);
         Child = stack;
-
+        flow.PreviewMouseWheel += QuietMotion.Wheel;
+        flow.ScrollChanged += (_, e) =>
+        {
+            if (e.OriginalSource == flow && e.ViewportWidthChange != 0 && flow.Content is RouteMap map)
+                map.Width = Math.Max(438, e.ViewportWidth);
+        };
         toggle.Click += (_, _) =>
         {
-            expanded = !expanded;
+            if (focused) SetFocus(false);
+            else if (shortPane) SetFocus(true);
+            else expanded = !expanded;
             RenderRoute();
         };
+        focus.Click += (_, _) => { SetFocus(!focused); RenderRoute(); };
+        all.Click += (_, _) => OpenMaterialList(related);
         add.Click += (_, _) => EditQuestion(null);
         paperPicker.SelectionChanged += (_, _) =>
         {
@@ -114,10 +187,41 @@ internal sealed class StudyRouteView : Border
         }
     }
 
+    private readonly Dictionary<Button, string> nodes = [];
+    private string? reading;
+
+    public void MarkReading(string? id)
+    {
+        reading = id;
+        foreach (var (button, key) in nodes)
+        {
+            if (key == reading)
+            {
+                button.SetResourceReference(BackgroundProperty, "EmberSupportTint");
+                button.SetResourceReference(BorderBrushProperty, "EmberSupport");
+            }
+            else
+            {
+                button.SetResourceReference(BackgroundProperty, "EmberSurface");
+                button.SetResourceReference(BorderBrushProperty, "EmberLine");
+            }
+        }
+    }
+
+    public void StartAt(StudyRecord record)
+    {
+        preferredPaper = record.Id;
+        expanded = true;
+        UpdateLibrary(store.Records);
+        if (shortPane) { SetFocus(true); RenderRoute(); }
+        flow.ScrollToHome();
+    }
+
     public void UpdateLibrary(IEnumerable<StudyRecord> source)
     {
+        routes = LoadRoutes(store);
         records = source.ToDictionary(record => record.Id, StringComparer.Ordinal);
-        papers = records.Values.Where(record => record.Kind == "paper")
+        papers = records.Values.Where(record => record.Kind == "paper" || routes.ContainsKey(record.Id) || record.Id == preferredPaper)
             .OrderBy(record => record.Title, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(record => record.Id, StringComparer.Ordinal).ToList();
         UpdateScope();
@@ -160,90 +264,164 @@ internal sealed class StudyRouteView : Border
         RenderRoute();
     }
 
-    private void UpdateVisibility() => Visibility = permitted && paperPicker.SelectedItem != null
-        ? Visibility.Visible : Visibility.Collapsed;
+    private void UpdateVisibility()
+    {
+        Visibility = permitted && paperPicker.SelectedItem != null ? Visibility.Visible : Visibility.Collapsed;
+        if (focused && Visibility != Visibility.Visible) SetFocus(false);
+    }
 
     private Question[] Questions(string paperId) => routes.GetValueOrDefault(paperId) ?? [];
 
+    public HashSet<string> SearchQuestions(string[] words)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (words.Length == 0) return ids;
+        foreach (var (root, questions) in routes)
+            foreach (var q in questions)
+                if (words.All(w => q.Title.Contains(w, StringComparison.OrdinalIgnoreCase)))
+                {
+                    ids.Add(root);
+                    ids.UnionWith(q.MaterialIds);
+                }
+        return ids;
+    }
+
+    public void OpenMatches(string[] words, HashSet<string> visible, Action<StudyRecord> navigate)
+    {
+        var options = new List<(StudyRecord Root,int Index,string Label)>();
+        foreach (var (id,questions) in routes)
+        {
+            if (!records.TryGetValue(id,out var root)) continue;
+            for (var i=0; i<questions.Length; i++)
+            {
+                var q=questions[i];
+                if ((visible.Contains(id)||q.MaterialIds.Any(visible.Contains)) &&
+                    words.All(w=>q.Title.Contains(w,StringComparison.OrdinalIgnoreCase)))
+                    options.Add((root,i,$"{q.Title}  ·  {root.Title}"));
+            }
+        }
+        if (options.Count==0) return;
+        var picker = new QuestionPicker(owner,options.Select(o=>o.Label));
+        if (picker.ShowDialog()!=true) return;
+        var chosen = options[picker.Index];
+        navigate(chosen.Root);
+        EditQuestion(chosen.Index);
+    }
+
+    private sealed class QuestionPicker : WorkspaceWindow
+    {
+        public int Index { get; private set; }
+        public QuestionPicker(Window owner, IEnumerable<string> labels) : base("匹配的疑问",owner)
+        {
+            int index = 0;
+            foreach(var label in labels)
+            {
+                int choice = index++;
+                var button = new Button { Content=new TextBlock {Text=label,TextWrapping=TextWrapping.Wrap},
+                    Style=(Style)owner.FindResource("RailButton") };
+                button.Click+=(_,_)=>{ Index=choice; DialogResult=true; };
+                Body.Children.Add(button);
+            }
+        }
+    }
+
     private void RenderRoute()
     {
-        if (paperPicker.SelectedItem is not StudyRecord paper) return;
+        if (paperPicker.SelectedItem is not StudyRecord paper)
+        {
+            nodes.Clear();
+            flow.Content = null;
+            related = [];
+            return;
+        }
         var questions = Questions(paper.Id);
-        toggle.Content = expanded ? "⌄ 学习路线" : "› 学习路线";
-        AutomationProperties.SetName(toggle, expanded ? "折叠学习路线" : "展开学习路线");
-        ((Border)flow.Parent).Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
-        if (!expanded) return;
-
-        var assigned = questions.SelectMany(question => question.MaterialIds).ToHashSet(StringComparer.Ordinal);
-        var pending = records.Values.Where(record => !assigned.Contains(record.Id) && record.PaperIds.Contains(paper.Id))
-            .OrderBy(record => record.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
-
-        var layout = new DockPanel();
-        var origin = DocumentButton(paper, "EmberPaperTint", "EmberPaper");
-        origin.Margin = new Thickness(0, 0, 11, 0);
-        origin.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(origin, Dock.Left);
-        layout.Children.Add(origin);
-
-        var lanes = new StackPanel();
+        ApplySpace();
+        paperPicker.ToolTip = paper.Title;
+        var assigned = questions.SelectMany(q => q.MaterialIds).ToHashSet(StringComparer.Ordinal);
+        related = records.Values.Where(r => r.Id != paper.Id && (assigned.Contains(r.Id) || r.PaperIds.Contains(paper.Id)))
+            .OrderBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var pending = related.Where(r => !assigned.Contains(r.Id)).ToArray();
+        count.Text = $"{questions.Length} 个疑问 · {related.Length} 份资料";
+        all.IsEnabled = related.Length > 0;
+        var map = new RouteMap { MinHeight = focused ? flow.MaxHeight - 22 : 0, Width = Math.Max(438, flow.ViewportWidth) };
+        var originLabel = paper.Kind == "paper" ? "起点论文" : "起点资料";
+        var root = Node(originLabel, paper.Title, paper.Kind == "web" ? "↗" : "▤", "EmberPaper", true);
+        nodes.Clear();
+        nodes.Add(root, paper.Id);
+        root.Click += (_, _) => MaterialSelected?.Invoke(paper);
+        map.Start(root, originLabel);
         for (int i = 0; i < questions.Length; i++)
         {
-            var index = i;
-            var question = questions[i];
-            var edit = new Button
-            {
-                Content = new TextBlock { Text = question.Title, TextWrapping = TextWrapping.Wrap },
-                Width = 160, MinHeight = 36, Padding = new Thickness(8, 4, 8, 4),
-                HorizontalContentAlignment = HorizontalAlignment.Left,
-                ToolTip = "编辑疑问"
-            };
-            edit.SetResourceReference(StyleProperty, "ActionButton");
-            edit.SetResourceReference(BackgroundProperty, "EmberSupportTint");
+            int index = i;
+            var q = questions[i];
+            string color = $"Route{i % 4}";
+            var edit = Node($"疑问 {i+1:00}", q.Title, "?", color);
+            edit.ToolTip = $"编辑疑问：{q.Title}";
             edit.Click += (_, _) => EditQuestion(index);
-            var materials = question.MaterialIds.Select(id => records.GetValueOrDefault(id)).OfType<StudyRecord>();
-            lanes.Children.Add(Lane(edit, materials));
+            var docs = q.MaterialIds.Select(id => records.GetValueOrDefault(id)).OfType<StudyRecord>().ToArray();
+            var items = new List<Button>();
+            foreach (var doc in docs.Take(VisibleMaterialCount))
+            {
+                var button = Node(doc.Source, doc.Title, doc.Kind switch { "ai" => "✦", "note" => "≡", "paper" => "▤", _ => "↗" },
+                    doc.Kind switch { "ai" => "EmberSuccess", "paper" => "EmberPaper", _ => "EmberSupport" });
+                button.Click += (_, _) => MaterialSelected?.Invoke(doc);
+                nodes.Add(button, doc.Id);
+                items.Add(button);
+            }
+            if (docs.Length > VisibleMaterialCount)
+            {
+                var more = Node("关联资料", $"查看全部 {docs.Length} 份资料", "…", color);
+                more.Click += (_, _) => OpenMaterialList(docs);
+                items.Add(more);
+            }
+            map.AddLane(edit, items, color);
         }
         if (pending.Length > 0)
         {
-            var label = new TextBlock { Text = "待归入疑问", Width = 160, VerticalAlignment = VerticalAlignment.Center };
-            label.SetResourceReference(TextBlock.ForegroundProperty, "EmberMuted");
-            lanes.Children.Add(Lane(label, pending));
+            var label = Node("尚未分组", "待归入疑问", "≡", "EmberMuted");
+            label.Click += (_, _) => EditQuestion(null);
+            var list = Node("查看全部，继续整理", $"{pending.Length} 份相关资料", "→", "EmberMuted");
+            list.Click += (_, _) => OpenMaterialList(pending);
+            map.AddLane(label, [list], "EmberMuted", true);
         }
-        if (lanes.Children.Count == 0)
-        {
-            var empty = new TextBlock { Text = "还没有关联的疑问或资料", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
-            empty.SetResourceReference(TextBlock.ForegroundProperty, "EmberMuted");
-            lanes.Children.Add(empty);
-        }
-        layout.Children.Add(lanes);
-        flow.Content = layout;
+        MarkReading(reading);
+        map.Finish();
+        map.Spread(focused);
+        flow.Content = map;
+        QuietMotion.Enter(flow);
     }
 
-    private FrameworkElement Lane(FrameworkElement question, IEnumerable<StudyRecord> materials)
+    private static Button Node(string caption, string title, string mark, string color, bool root = false)
     {
-        var lane = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
-        lane.Children.Add(question);
-        var documents = materials.ToArray();
-        if (documents.Length > 0)
-        {
-            var edge = new Border { Width = 12, Height = 1, VerticalAlignment = VerticalAlignment.Center };
-            edge.SetResourceReference(BackgroundProperty, "EmberLine");
-            lane.Children.Add(edge);
-        }
-        foreach (var material in documents.Take(VisibleMaterialCount))
-        {
-            var item = DocumentButton(material, "EmberSurface", "EmberText");
-            item.Margin = new Thickness(0, 0, 6, 0);
-            lane.Children.Add(item);
-        }
-        if (documents.Length > VisibleMaterialCount)
-        {
-            var more = new Button { Content = $"查看另外 {documents.Length - VisibleMaterialCount} 份资料" };
-            more.SetResourceReference(StyleProperty, "ActionButton");
-            more.Click += (_, _) => OpenMaterialList(documents);
-            lane.Children.Add(more);
-        }
-        return lane;
+        var panel = new Grid();
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        panel.ColumnDefinitions.Add(new ColumnDefinition());
+        var glyph = new TextBlock { Text = mark, FontSize = 14, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        glyph.SetResourceReference(TextBlock.ForegroundProperty, color);
+        var badge = new Grid { Width = 28, Height = 28, MinWidth = 28, MinHeight = 28,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,6,0) };
+        var tint = new Border { CornerRadius = new CornerRadius(mark == "?" ? 14 : 8), Opacity = .14 };
+        tint.SetResourceReference(BackgroundProperty, color);
+        badge.Children.Add(tint);
+        badge.Children.Add(glyph);
+        panel.Children.Add(badge);
+        var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var small = new TextBlock { Text = caption, FontSize = 10.5, TextTrimming = TextTrimming.CharacterEllipsis };
+        small.SetResourceReference(TextBlock.ForegroundProperty, mark == "?" ? color : "EmberMuted");
+        copy.Children.Add(small);
+        copy.Children.Add(new TextBlock { Text = title, FontSize = root ? 13 : 12, FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, LineHeight = 18, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, MaxHeight = 36 });
+        Grid.SetColumn(copy, 1);
+        panel.Children.Add(copy);
+        var button = new Button { Content = panel, ToolTip = title, MinHeight = 62, Padding = new Thickness(6, 4, 6, 4),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center };
+        button.SetResourceReference(StyleProperty, "QuietButton");
+        button.SetResourceReference(Control.ForegroundProperty, "EmberText");
+        button.SetResourceReference(BackgroundProperty, "EmberSurface");
+        button.SetResourceReference(BorderBrushProperty, "EmberLine");
+        AutomationProperties.SetName(button, title);
+        return button;
     }
 
     private void OpenMaterialList(IReadOnlyList<StudyRecord> documents)
@@ -260,7 +438,7 @@ internal sealed class StudyRouteView : Border
         var list = new ListBox
         {
             ItemsSource = documents, DisplayMemberPath = nameof(StudyRecord.Title),
-            SelectedIndex = VisibleMaterialCount, BorderThickness = new Thickness(0)
+            SelectedIndex = 0, BorderThickness = new Thickness(0)
         };
         list.SetResourceReference(Control.BackgroundProperty, "EmberSurface");
         list.SetResourceReference(Control.ForegroundProperty, "EmberText");
@@ -295,18 +473,6 @@ internal sealed class StudyRouteView : Border
         dialog.Content = panel;
         dialog.Loaded += (_, _) => { list.ScrollIntoView(list.SelectedItem); list.Focus(); };
         if (dialog.ShowDialog() == true && chosen != null) MaterialSelected?.Invoke(chosen);
-    }
-
-    private Button DocumentButton(StudyRecord record, string background, string foreground)
-    {
-        var title = new TextBlock { Text = record.Title, Width = 145, TextTrimming = TextTrimming.CharacterEllipsis };
-        var button = new Button { Content = title, ToolTip = record.Title, Padding = new Thickness(8, 5, 8, 5), MinHeight = 36 };
-        button.SetResourceReference(StyleProperty, "ActionButton");
-        button.SetResourceReference(BackgroundProperty, background);
-        button.SetResourceReference(Control.ForegroundProperty, foreground);
-        AutomationProperties.SetName(button, record.Title);
-        button.Click += (_, _) => MaterialSelected?.Invoke(record);
-        return button;
     }
 
     private void EditQuestion(int? index)
@@ -392,6 +558,7 @@ internal sealed class StudyRouteView : Border
             else updated.Add(next);
             if (!StoreQuestions(dialog, paper.Id, updated.ToArray())) return;
             expanded = true;
+            if (shortPane) SetFocus(true);
             RenderRoute();
             dialog.DialogResult = true;
         };
@@ -405,7 +572,7 @@ internal sealed class StudyRouteView : Border
             remove.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "EmberDanger");
             remove.Click += (_, _) =>
             {
-                if (MessageBox.Show(dialog, "要删除这条疑问吗？", "删除疑问", MessageBoxButton.YesNo,
+                if (MessageBox.Show(dialog, "要删除这条疑问吗？关联资料将保留。", "删除疑问", MessageBoxButton.YesNo,
                         MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 var updated = questions.Where((_, position) => position != removeAt).ToArray();
                 if (!StoreQuestions(dialog, paper.Id, updated)) return;

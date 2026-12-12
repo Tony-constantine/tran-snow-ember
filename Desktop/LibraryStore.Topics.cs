@@ -2,7 +2,7 @@ namespace TranSnowEmber;
 
 public sealed partial class LibraryStore
 {
-    internal event Action<string?, string>? TopicChanged;
+    internal event Action<string?, string?>? TopicChanged;
 
     internal string[] ReadTopicNames() => WithDatabase(connection =>
     {
@@ -26,6 +26,26 @@ public sealed partial class LibraryStore
 
         Publish(() => TopicChanged?.Invoke(null, topic));
         return topic;
+    });
+
+    public void DeleteTopic(string name) => WithDatabase(connection =>
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var key = EmberSqlite.TagKey(name.Trim());
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var previous = EmberSqlite.Scalar(connection, transaction,
+            "SELECT display_name FROM tag WHERE normalized_name=$key", ("$key", key)) as string
+            ?? throw new InvalidOperationException("该知识点已不存在。");
+        EmberSqlite.Execute(connection, transaction, """
+            UPDATE study_record SET revision=revision+1, updated_utc_ms=$now
+            WHERE id IN (SELECT record_id FROM study_record_tag JOIN tag ON tag.id=tag_id WHERE normalized_name=$key)
+            """, ("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), ("$key", key));
+        EmberSqlite.Execute(connection, transaction, "DELETE FROM tag WHERE normalized_name=$key", ("$key", key));
+        var snapshot = EmberSqlite.ReadRecords(connection, transaction);
+        transaction.Commit();
+        PublishSnapshot(snapshot);
+        Publish(() => TopicChanged?.Invoke(previous, null));
+        return true;
     });
 
     internal string RenameTopic(string currentName, string newName) => WithDatabase(connection =>

@@ -28,9 +28,13 @@ public partial class CaptureCardWindow : Window
         InitializeComponent();
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible) Dispatcher.BeginInvoke(new Action(() => CompactDock.Place(this)), DispatcherPriority.Loaded);
+            if (IsVisible) Dispatcher.BeginInvoke(new Action(() =>
+            {
+                CompactDock.Place(this);
+                if (IsVisible && Content is FrameworkElement panel) QuietMotion.Enter(panel);
+            }), DispatcherPriority.Loaded);
         };
-        SizeChanged += (_, _) => { if (IsVisible && IsLoaded) CompactDock.Place(this); };
+        SizeChanged += (_, _) => { if (IsVisible && IsLoaded && !movingCard) CompactDock.Place(this); };
     }
 
     public void ShowSavedRecord(StudyRecord record)
@@ -250,13 +254,40 @@ public partial class CaptureCardWindow : Window
     {
         if (e.Key != Key.Escape) return;
         e.Handled = true;
-        OrbRequested?.Invoke();
+        if (movingCard) FinishMove(false);
+        else OrbRequested?.Invoke();
     }
+
+    private bool movingCard;
+    private Point cardStart;
+    private Point pointerStart;
+
     private void MoveCard(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Left || e.LeftButton != MouseButtonState.Pressed) return;
-        DragMove();
-        CompactDock.Place(this, afterDrag: true);
+        if (e.LeftButton != MouseButtonState.Pressed || !CompactDock.TryGetPosition(this, out cardStart) ||
+            !CompactDock.TryGetPointer(out pointerStart) || !CardGrip.CaptureMouse()) return;
+        movingCard = true;
+        e.Handled = true;
+    }
+
+    private void FollowPointer(object sender, MouseEventArgs e)
+    {
+        if (!movingCard) return;
+        if (CompactDock.TryGetPointer(out var pointer)) CompactDock.Move(this, cardStart + (pointer - pointerStart));
+        if (e.LeftButton == MouseButtonState.Released) FinishMove(true);
+        e.Handled = true;
+    }
+
+    private void MoveEnded(object sender, MouseButtonEventArgs e) => FollowPointer(sender, e);
+    private void MoveInterrupted(object sender, MouseEventArgs e) => FinishMove(false);
+
+    private void FinishMove(bool commit)
+    {
+        if (!movingCard) return;
+        movingCard = false;
+        if (CardGrip.IsMouseCaptured) CardGrip.ReleaseMouseCapture();
+        if (commit) CompactDock.Place(this, afterDrag: true);
+        else CompactDock.Move(this, cardStart);
     }
 }
 
@@ -283,6 +314,7 @@ public partial class OrbWindow : Window
     private readonly DispatcherTimer noticeTimer = new() { Interval = TimeSpan.FromSeconds(2) };
 
     public event Action? CaptureRequested;
+    public event Action? ZoteroRequested;
     public event Action? ManualCaptureRequested;
     public event Action? LibraryRequested;
     public event Action? TopicRequested;
@@ -300,7 +332,11 @@ public partial class OrbWindow : Window
         Closed += (_, _) => { CancelPress(); noticeTimer.Stop(); };
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible) Dispatcher.BeginInvoke(new Action(() => CompactDock.Place(this)), DispatcherPriority.Loaded);
+            if (IsVisible) Dispatcher.BeginInvoke(new Action(() =>
+            {
+                CompactDock.Place(this);
+                if (IsVisible && Content is FrameworkElement panel) QuietMotion.Enter(panel);
+            }), DispatcherPriority.Loaded);
             else CancelPress();
         };
         Render();
@@ -401,6 +437,7 @@ public partial class OrbWindow : Window
         if (state != CaptureOrbState.Saving) CaptureRequested?.Invoke();
     }
     private void Card_Click(object sender, RoutedEventArgs e) => RequestCapture();
+    private void Zotero_Click(object sender, RoutedEventArgs e) => ZoteroRequested?.Invoke();
     private void Manual_Click(object sender, RoutedEventArgs e) => ManualCaptureRequested?.Invoke();
     private void Topic_Click(object sender, RoutedEventArgs e) => TopicRequested?.Invoke();
     private void AutomaticTopic_Click(object sender, RoutedEventArgs e) => AutomaticTopicRequested?.Invoke();
@@ -474,6 +511,7 @@ internal static class CompactDock
     private static PixelPoint? monitorPoint;
     private static bool right = true;
     private static double centerY = .64;
+    private static PixelPoint? freeCard;
 
     internal static bool IsLeftButtonDown => (GetAsyncKeyState(1) & 0x8000) != 0;
 
@@ -512,12 +550,19 @@ internal static class CompactDock
         int inset = (int)Math.Ceiling(9 * VisualTreeHelper.GetDpi(window).DpiScaleX);
         if (afterDrag)
         {
+            // Keep a free-standing card where it was released until the orb is moved.
+            freeCard = window is CaptureCardWindow ? new PixelPoint { X = bounds.Left, Y = bounds.Top } : null;
             right = bounds.Left + width / 2 >= area.Left + (area.Right - area.Left) / 2;
             centerY = Math.Clamp((bounds.Top + height * .5 - area.Top) / areaHeight, 0, 1);
         }
         monitorPoint = new PixelPoint { X = (area.Left + area.Right) / 2, Y = (area.Top + area.Bottom) / 2 };
         int x = right ? Math.Max(area.Left, area.Right - width - inset) : area.Left + inset;
         int y = Math.Clamp((int)(area.Top + areaHeight * centerY - height * .5), area.Top + inset, Math.Max(area.Top + inset, area.Bottom - height - inset));
+        if (window is CaptureCardWindow && freeCard is { } saved)
+        {
+            x = Math.Clamp(saved.X, area.Left + inset, Math.Max(area.Left + inset, area.Right - width - inset));
+            y = Math.Clamp(saved.Y, area.Top + inset, Math.Max(area.Top + inset, area.Bottom - height - inset));
+        }
         SetWindowPos(hwnd, IntPtr.Zero, x, y, 0, 0, 0x15); // No resize, focus change, or z-order change.
     }
 }
