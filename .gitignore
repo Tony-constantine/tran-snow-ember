@@ -19,6 +19,12 @@ Windows/
 .work/
 .playwright-cli/
 
+# 历史原型快照（仅本地保留，不随公开仓库发布）
+/TranSnow Ember - 学习记录库-2026-*.html
+/TranSnow Ember - 学习记录库-apple-2026-*.html
+/TranSnow Ember - 学习记录库-web版.html
+/TranSnow_Ember_Quiet_Route_v2.html
+
 # 系统文件
 Thumbs.db
 desktop.ini

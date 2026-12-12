@@ -54,7 +54,7 @@ TranSnow 系列的第二个产品。TranSnow 解决"读不懂英文论文"（译
 ## 项目文件
 
 - [Desktop](Desktop/) 包含 C# / WPF 和 SQLite 源码。
-- [Windows](Windows/) 保留旧 .NET 8 桌面原型。
+- `Windows/` 是本地保留的旧 .NET 8 桌面原型，不随仓库发布。
 - [BrowserExtension](BrowserExtension/) 保留旧版浏览器伴侣源码。
 - [紧凑版 HTML 交互稿](<TranSnow Ember - 学习记录库-apple.html>) 是当前桌面布局的参考。
 - [桌面开发资料](docs/desktop-development/) 记录数据契约、导入及备份格式、平台依赖与验收矩阵。
